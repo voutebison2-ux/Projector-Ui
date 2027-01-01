@@ -176,8 +176,9 @@ class ParallaxDepthView @JvmOverloads constructor(
         val drawW = viewW + extraW
         val drawH = viewH + extraH
 
-        val ampX = viewW * 0.011f
-        val ampY = viewH * 0.014f
+        // Ultra-discreet liquid ripple (tuned down ~2/3 for subtle ambient motion).
+        val ampX = viewW * 0.0034f
+        val ampY = viewH * 0.0042f
         var idx = 0
         for (r in 0..MESH_ROWS) {
             val v = r.toFloat() / MESH_ROWS
@@ -187,9 +188,9 @@ class ParallaxDepthView @JvmOverloads constructor(
                 val u = c.toFloat() / MESH_COLS
                 val edgeX = sin(u * Math.PI).toFloat()
                 val mask = edgeX * edgeY
-                val wave1 = sin(u * 9.5f - t * 1.4f + v * 4.2f)
-                val wave2 = cos(v * 8.0f + t * 1.15f - u * 3.8f)
-                val wave3 = sin((u - 0.5f) * 14f + (v - 0.5f) * 14f - t * 2.1f) * 0.45f
+                val wave1 = sin(u * 9.5f - t * 0.68f + v * 4.2f)
+                val wave2 = cos(v * 8.0f + t * 0.54f - u * 3.8f)
+                val wave3 = sin((u - 0.5f) * 14f + (v - 0.5f) * 14f - t * 1.05f) * 0.22f
                 meshVerts[idx++] = left + u * drawW + (wave1 + wave3) * ampX * mask
                 meshVerts[idx++] = baseY + (wave2 + wave3) * ampY * mask
             }

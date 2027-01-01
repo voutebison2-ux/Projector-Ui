@@ -3,6 +3,7 @@ package com.projector.launcher.core
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.drawable.Drawable
+import com.projector.launcher.core.icon.IconThemeManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,9 +12,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * Design-agnostic facade connecting any UI layer (native Views, Compose, or WebView bridge)
  * to the projector's installed apps, HDMI sources, AirPlay/mirroring receiver, and system controls.
  */
-class LauncherController(private val context: Context) {
+class LauncherController(
+    private val context: Context,
+    iconManager: IconThemeManager? = null
+) {
 
-    private val appRepository = AppRepository(context.applicationContext)
+    private val appRepository = AppRepository(context.applicationContext, iconManager)
     private val hdmiController = HdmiController(context.applicationContext, appRepository)
     val systemController = ProjectorSystemController(context.applicationContext)
 
@@ -120,7 +124,15 @@ class LauncherController(private val context: Context) {
 
     fun getAppIcon(packageName: String): Drawable? = appRepository.getAppIcon(packageName)
 
-    fun getAppVisual(packageName: String): AppVisual = appRepository.getAppVisual(packageName)
+    fun getAppVisual(
+        packageName: String,
+        iconStyle: AppIconStyle = AppIconStyle.ORIGINAL,
+        isLightTheme: Boolean = false
+    ): AppVisual = appRepository.getAppVisual(packageName, iconStyle, isLightTheme)
+
+    fun evictVisualCache() {
+        appRepository.evictVisualCache()
+    }
 
     fun setOverrideMirroringPackage(packageName: String?) {
         appRepository.setOverrideMirroringPackage(packageName)

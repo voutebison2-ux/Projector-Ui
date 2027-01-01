@@ -124,8 +124,9 @@ class ColorManager private constructor(context: Context) {
     /** Shows a wizard step immediately, without room adaptation on top. */
     fun preview(transform: RgbTransform) {
         previewing = true
-        target.value = transform
+        // Current value first: the glide then finds nothing to do, and a running one is cancelled.
         _transform.value = transform
+        target.value = transform
     }
 
     fun endPreview() {

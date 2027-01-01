@@ -23,7 +23,7 @@
             android:layout_height="52dp"
             android:background="@drawable/pin_key_bg"
             android:gravity="center"
-            android:text="+"
+            android:text="→"
             android:textColor="#FFFFFF"
             android:textSize="28sp"
             android:textStyle="bold" />

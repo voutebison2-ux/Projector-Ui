@@ -13,9 +13,17 @@ enum class SeriesBackdropMode(val label: String) {
     STATIC("Static")
 }
 
+enum class AppIconStyle(val label: String) {
+    ORIGINAL("Original"),
+    AUTO_BW("Auto Pure B&W"),
+    WHITE_BW("Pure White B&W"),
+    BLACK_BW("Pure Black B&W")
+}
+
 data class DisplayPrefs(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val seriesBackdropMode: SeriesBackdropMode = SeriesBackdropMode.DEPTH_DETACHED
+    val seriesBackdropMode: SeriesBackdropMode = SeriesBackdropMode.DEPTH_DETACHED,
+    val iconStyle: AppIconStyle = AppIconStyle.ORIGINAL
 )
 
 class DisplayPrefsStore(context: Context) {
@@ -25,7 +33,8 @@ class DisplayPrefsStore(context: Context) {
     fun load(): DisplayPrefs {
         return DisplayPrefs(
             themeMode = enumOrDefault(prefs.getString(KEY_THEME_MODE, null), AppThemeMode.DARK),
-            seriesBackdropMode = enumOrDefault(prefs.getString(KEY_SERIES_MODE, null), SeriesBackdropMode.DEPTH_DETACHED)
+            seriesBackdropMode = enumOrDefault(prefs.getString(KEY_SERIES_MODE, null), SeriesBackdropMode.DEPTH_DETACHED),
+            iconStyle = enumOrDefault(prefs.getString(KEY_ICON_STYLE, null), AppIconStyle.ORIGINAL)
         )
     }
 
@@ -33,6 +42,7 @@ class DisplayPrefsStore(context: Context) {
         prefs.edit()
             .putString(KEY_THEME_MODE, value.themeMode.name)
             .putString(KEY_SERIES_MODE, value.seriesBackdropMode.name)
+            .putString(KEY_ICON_STYLE, value.iconStyle.name)
             .apply()
     }
 
@@ -49,5 +59,6 @@ class DisplayPrefsStore(context: Context) {
         private const val PREFS_NAME = "projector_display_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_SERIES_MODE = "series_backdrop_mode"
+        private const val KEY_ICON_STYLE = "icon_style"
     }
 }

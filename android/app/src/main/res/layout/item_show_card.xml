@@ -35,10 +35,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="#CC0C0F16"
+            android:background="@drawable/app_card_label_scrim"
             android:orientation="vertical"
             android:paddingHorizontal="11dp"
-            android:paddingVertical="8dp">
+            android:paddingTop="14dp"
+            android:paddingBottom="9dp">
 
             <TextView
                 android:id="@+id/txtShowTitle"

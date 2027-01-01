@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import com.projector.launcher.core.icon.IconThemeManager
 
 data class AppVisual(
     val drawable: Drawable?,
@@ -15,7 +16,10 @@ data class AppVisual(
     val dominantColor: Int
 )
 
-class AppRepository(private val context: Context) {
+class AppRepository(
+    private val context: Context,
+    private val iconManager: IconThemeManager? = null
+) {
 
     private val packageManager: PackageManager = context.packageManager
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -49,8 +53,36 @@ class AppRepository(private val context: Context) {
      * Prefers the real Android TV 16:9 banner when the app ships one. Otherwise returns the
      * standard app icon plus a sleek darkened dominant brand color so square icons NEVER crop.
      */
-    fun getAppVisual(packageName: String): AppVisual {
-        visualCache.get(packageName)?.let { return it }
+    fun getAppVisual(
+        packageName: String,
+        iconStyle: AppIconStyle = AppIconStyle.ORIGINAL,
+        isLightTheme: Boolean = false
+    ): AppVisual {
+        val cacheKey = "$packageName|${iconStyle.name}|$isLightTheme"
+        visualCache.get(cacheKey)?.let { return it }
+
+        val mgr = iconManager
+        val originalIcon = getAppIcon(packageName)
+        if (mgr != null && (iconStyle != AppIconStyle.ORIGINAL || mgr.hasCustomIcon(packageName) || mgr.isForcedBw(packageName))) {
+            val (themed, applied) = mgr.resolveThemedDrawable(packageName, originalIcon, iconStyle, isLightTheme)
+            if (applied && themed != null) {
+                val isBw = iconStyle != AppIconStyle.ORIGINAL || mgr.isForcedBw(packageName)
+                val darkBg = when (iconStyle) {
+                    AppIconStyle.BLACK_BW -> false
+                    AppIconStyle.WHITE_BW -> true
+                    else -> !isLightTheme
+                }
+                val pureBg = if (isBw) {
+                    if (darkBg) Color.BLACK else Color.WHITE
+                } else {
+                    Color.rgb(24, 30, 42)
+                }
+                val visual = AppVisual(drawable = themed, isBanner = false, dominantColor = pureBg)
+                visualCache.put(cacheKey, visual)
+                return visual
+            }
+        }
+
         val banner = try {
             val leanbackComp = packageManager.getLeanbackLaunchIntentForPackage(packageName)?.component
             (if (leanbackComp != null) packageManager.getActivityBanner(leanbackComp) else null)
@@ -62,14 +94,17 @@ class AppRepository(private val context: Context) {
         val visual = if (banner != null) {
             AppVisual(drawable = banner, isBanner = true, dominantColor = Color.rgb(24, 30, 42))
         } else {
-            val icon = getAppIcon(packageName)
-            val isWide = icon != null && icon.intrinsicWidth > 0 && icon.intrinsicHeight > 0 &&
-                icon.intrinsicWidth > (icon.intrinsicHeight * 1.35f)
-            val domColor = if (!isWide && icon != null) sampleDominantBrandColor(icon) else Color.rgb(28, 34, 48)
-            AppVisual(drawable = icon, isBanner = isWide, dominantColor = domColor)
+            val isWide = originalIcon != null && originalIcon.intrinsicWidth > 0 && originalIcon.intrinsicHeight > 0 &&
+                originalIcon.intrinsicWidth > (originalIcon.intrinsicHeight * 1.35f)
+            val domColor = if (!isWide && originalIcon != null) sampleDominantBrandColor(originalIcon) else Color.rgb(28, 34, 48)
+            AppVisual(drawable = originalIcon, isBanner = isWide, dominantColor = domColor)
         }
-        visualCache.put(packageName, visual)
+        visualCache.put(cacheKey, visual)
         return visual
+    }
+
+    fun evictVisualCache() {
+        visualCache.evictAll()
     }
 
     private fun sampleDominantBrandColor(drawable: Drawable): Int {

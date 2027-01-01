@@ -13,6 +13,7 @@ import android.os.Build
 import com.projector.launcher.core.depth.DepthCache
 import com.projector.launcher.core.depth.HeuristicDepthEstimator
 import com.projector.launcher.core.glass.LiquidGlassBaker
+import com.projector.launcher.core.icon.IconThemeManager
 import com.projector.launcher.core.lock.LockClockStyle
 import com.projector.launcher.core.lock.LockClockStyleStore
 import com.projector.launcher.core.lock.LockScreenController
@@ -49,7 +50,8 @@ class ProjectorEngine(context: Context) {
     private val appContext = context.applicationContext
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val launcher = LauncherController(context)
+    val iconManager = IconThemeManager(appContext)
+    val launcher = LauncherController(context, iconManager)
     val updater = SelfUpdateController(context)
     val lockScreen = LockScreenController(appContext)
     val proximity = PhoneProximityController(appContext)

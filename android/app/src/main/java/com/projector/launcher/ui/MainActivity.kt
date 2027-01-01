@@ -41,6 +41,7 @@ import com.projector.launcher.BuildConfig
 import com.projector.launcher.R
 import com.projector.launcher.core.AppCategory
 import com.projector.launcher.core.AppEntry
+import com.projector.launcher.core.AppIconStyle
 import com.projector.launcher.core.AppThemeMode
 import com.projector.launcher.core.AppVisual
 import com.projector.launcher.core.BtDeviceItem
@@ -166,6 +167,12 @@ class MainActivity : Activity() {
     private lateinit var pinGlassViews: List<LiquidGlassView>
     private lateinit var glassEditorDock: LiquidGlassView
     private lateinit var allShowsOverlay: View
+    private lateinit var iconEditorOverlay: View
+    private lateinit var iconEditorActionsBar: View
+    private lateinit var txtSelectedIconApp: TextView
+    private lateinit var iconEditorList: LinearLayout
+    private var editingIconPackage: String? = null
+    private var editingIconLabel: String? = null
 
     // Settings 2-pane UI
     private lateinit var setCats: Map<SettingsCategory, TextView>
@@ -395,6 +402,11 @@ class MainActivity : Activity() {
         glassSwitchChallenge = findViewById(R.id.glassSwitchChallenge)
         glassEditorDock = findViewById(R.id.glassEditorDock)
         allShowsOverlay = findViewById(R.id.allShowsOverlay)
+        iconEditorOverlay = findViewById(R.id.iconEditorOverlay)
+        iconEditorActionsBar = findViewById(R.id.iconEditorActionsBar)
+        txtSelectedIconApp = findViewById(R.id.txtSelectedIconApp)
+        iconEditorList = findViewById(R.id.iconEditorList)
+        wireIconEditorOverlay()
         pinGlassViews = listOf(
             findViewById(R.id.key0), findViewById(R.id.key1), findViewById(R.id.key2),
             findViewById(R.id.key3), findViewById(R.id.key4), findViewById(R.id.key5),
@@ -534,6 +546,9 @@ class MainActivity : Activity() {
 
     private fun applyThemeMode(mode: AppThemeMode) {
         val isLight = mode == AppThemeMode.LIGHT
+        engine.launcher.evictVisualCache()
+        if (::appsAdapter.isInitialized) appsAdapter.notifyDataSetChanged()
+        if (::mostUsedAdapter.isInitialized) mostUsedAdapter.notifyDataSetChanged()
         rootFrame.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(13, 16, 22))
         homeBackdropScrim.setBackgroundResource(if (isLight) R.drawable.home_backdrop_scrim_light else R.drawable.home_backdrop_scrim)
         topBrandBar.setBackgroundColor(if (isLight) Color.argb(188, 244, 247, 252) else Color.argb(88, 16, 20, 28))
@@ -808,6 +823,13 @@ class MainActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastDynamicInteractionMs = SystemClock.uptimeMillis()
         }
+        if (iconEditorOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                hideIconEditorOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (allShowsOverlay.visibility == View.VISIBLE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 hideAllShowsOverlay()
@@ -929,6 +951,18 @@ class MainActivity : Activity() {
             } else {
                 showToast("Could not read selected image")
             }
+        } else if (requestCode == REQ_PICK_CUSTOM_ICON && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val pkg = editingIconPackage ?: return
+            if (engine.iconManager.saveCustomIcon(pkg, uri)) {
+                engine.launcher.evictVisualCache()
+                appsAdapter.notifyDataSetChanged()
+                mostUsedAdapter.notifyDataSetChanged()
+                renderIconEditorList()
+                showToast("Saved custom icon for ${editingIconLabel ?: pkg}")
+            } else {
+                showToast("Could not save custom icon")
+            }
         }
     }
 
@@ -1004,9 +1038,18 @@ class MainActivity : Activity() {
         }
         findViewById<View>(R.id.btnCloseAllShows).setOnClickListener { hideAllShowsOverlay() }
 
+        val appVisualProvider: (String) -> AppVisual = { pkg ->
+            val prefs = engine.displayPrefs.value
+            engine.launcher.getAppVisual(
+                packageName = pkg,
+                iconStyle = prefs.iconStyle,
+                isLightTheme = prefs.themeMode == AppThemeMode.LIGHT
+            )
+        }
+
         mostUsedAdapter = AppGridAdapter(
             layoutRes = R.layout.item_home_app_card,
-            visualProvider = { pkg -> engine.launcher.getAppVisual(pkg) },
+            visualProvider = appVisualProvider,
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
                     returningFromExternalApp = true
@@ -1027,7 +1070,7 @@ class MainActivity : Activity() {
 
         appsAdapter = AppGridAdapter(
             layoutRes = R.layout.item_app_tile,
-            visualProvider = { pkg -> engine.launcher.getAppVisual(pkg) },
+            visualProvider = appVisualProvider,
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
                     returningFromExternalApp = true
@@ -1174,6 +1217,62 @@ class MainActivity : Activity() {
                             val next = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
                             p.copy(themeMode = next)
                         }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "App Icon Style",
+                        "Original banners/icons or one-time Pure Black & White (no grey)",
+                        engine.displayPrefs.value.iconStyle.label
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val styles = AppIconStyle.entries
+                            p.copy(iconStyle = styles[(styles.indexOf(p.iconStyle) + 1) % styles.size])
+                        }
+                        engine.launcher.evictVisualCache()
+                        appsAdapter.notifyDataSetChanged()
+                        mostUsedAdapter.notifyDataSetChanged()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Convert All Icons to Pure B&W",
+                        "Converts every installed app once to strict black & white and saves it",
+                        "Convert"
+                    ) {
+                        uiScope.launch {
+                            val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+                            val style = engine.displayPrefs.value.iconStyle
+                            val darkFg = when (style) {
+                                AppIconStyle.BLACK_BW -> true
+                                AppIconStyle.WHITE_BW -> false
+                                else -> isLight
+                            }
+                            showToast("Converting icons to pure B&W…")
+                            val count = withContext(Dispatchers.Default) {
+                                engine.iconManager.preConvertAllToPureBw(
+                                    apps = latestAllApps,
+                                    iconProvider = { pkg -> engine.launcher.getAppIcon(pkg) },
+                                    darkForeground = darkFg
+                                )
+                            }
+                            if (style == AppIconStyle.ORIGINAL) {
+                                engine.updateDisplayPrefs { it.copy(iconStyle = AppIconStyle.AUTO_BW) }
+                            }
+                            engine.launcher.evictVisualCache()
+                            appsAdapter.notifyDataSetChanged()
+                            mostUsedAdapter.notifyDataSetChanged()
+                            showToast("Saved $count pure B&W icons!")
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Edit Individual App Icons",
+                        "Assign custom images, force pure B&W, invert, or reset any app",
+                        "Open"
+                    ) {
+                        showIconEditorOverlay()
                     }
                 )
                 settingsRowsContainer.addView(
@@ -2063,6 +2162,80 @@ class MainActivity : Activity() {
         depthHomeBackdrop.setParallaxInput(x, y)
     }
 
+    private fun wireIconEditorOverlay() {
+        findViewById<View>(R.id.btnCloseIconEditor).setOnClickListener { hideIconEditorOverlay() }
+        findViewById<View>(R.id.btnIconPickCustom).setOnClickListener {
+            val openDoc = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(openDoc, REQ_PICK_CUSTOM_ICON)
+            } catch (_: ActivityNotFoundException) {
+                showToast("No image picker available on this TV")
+            }
+        }
+        findViewById<View>(R.id.btnIconConvertBw).setOnClickListener {
+            val pkg = editingIconPackage ?: return@setOnClickListener
+            val darkFg = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+            if (engine.iconManager.forcePureBw(pkg, engine.launcher.getAppIcon(pkg), darkFg)) {
+                engine.launcher.evictVisualCache()
+                appsAdapter.notifyDataSetChanged()
+                mostUsedAdapter.notifyDataSetChanged()
+                renderIconEditorList()
+                showToast("Saved pure B&W icon for ${editingIconLabel ?: pkg}")
+            }
+        }
+        findViewById<View>(R.id.btnIconInvertBw).setOnClickListener {
+            val pkg = editingIconPackage ?: return@setOnClickListener
+            val inv = engine.iconManager.toggleInvert(pkg)
+            engine.launcher.evictVisualCache()
+            appsAdapter.notifyDataSetChanged()
+            mostUsedAdapter.notifyDataSetChanged()
+            renderIconEditorList()
+            showToast(if (inv) "Inverted B&W silhouette" else "Normal B&W silhouette")
+        }
+        findViewById<View>(R.id.btnIconReset).setOnClickListener {
+            val pkg = editingIconPackage ?: return@setOnClickListener
+            engine.iconManager.resetAppIcon(pkg)
+            engine.launcher.evictVisualCache()
+            appsAdapter.notifyDataSetChanged()
+            mostUsedAdapter.notifyDataSetChanged()
+            renderIconEditorList()
+            showToast("Reset icon for ${editingIconLabel ?: pkg}")
+        }
+    }
+
+    private fun showIconEditorOverlay() {
+        renderIconEditorList()
+        iconEditorOverlay.alpha = 0f
+        iconEditorOverlay.visibility = View.VISIBLE
+        iconEditorOverlay.animate().alpha(1f).setDuration(220).start()
+        findViewById<View>(R.id.btnCloseIconEditor).requestFocus()
+    }
+
+    private fun hideIconEditorOverlay() {
+        iconEditorOverlay.animate().alpha(0f).setDuration(180).withEndAction {
+            iconEditorOverlay.visibility = View.GONE
+        }.start()
+    }
+
+    private fun renderIconEditorList() {
+        iconEditorList.removeAllViews()
+        for (app in latestAllApps) {
+            val badge = engine.iconManager.getStatusBadge(app.packageName)
+            val row = createSettingRow(app.label, app.packageName, badge) {
+                editingIconPackage = app.packageName
+                editingIconLabel = app.label
+                txtSelectedIconApp.text = "Editing: ${app.label}"
+                iconEditorActionsBar.visibility = View.VISIBLE
+                findViewById<View>(R.id.btnIconConvertBw).requestFocus()
+            }
+            iconEditorList.addView(row)
+        }
+    }
+
     private fun showAllShowsOverlay() {
         allShowsOverlay.alpha = 0f
         allShowsOverlay.scaleX = 0.94f
@@ -2829,6 +3002,17 @@ class MainActivity : Activity() {
             private val txtShowTitle: TextView = itemView.findViewById(R.id.txtShowTitle)
             private val txtShowMeta: TextView = itemView.findViewById(R.id.txtShowMeta)
 
+            init {
+                // Clip poster AND bottom title scrim cleanly so the bottom corners are rounded too!
+                val radiusPx = 14f * itemView.resources.displayMetrics.density
+                cardPoster.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                    }
+                }
+                cardPoster.clipToOutline = true
+            }
+
             fun bind(
                 item: ShowCardItem,
                 bindCard: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit,
@@ -2963,5 +3147,6 @@ class MainActivity : Activity() {
         private const val REQ_PICK_IMAGE = 1001
         private const val REQ_NET_BT_PERMS = 1002
         private const val REQ_HOME_ROLE = 1003
+        private const val REQ_PICK_CUSTOM_ICON = 1004
     }
 }

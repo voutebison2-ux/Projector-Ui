@@ -51,11 +51,23 @@ $target = Resolve-AdbTarget -Serial $Serial
 Write-Host "Installing APK onto '$target'..." -ForegroundColor Cyan
 Invoke-Adb -Serial $target -AdbArgs @('install', '-r', $apkPath) | Write-Host
 
-Write-Host "Setting PIC as default Home launcher..." -ForegroundColor Cyan
+Write-Host "Setting PIC as direct-boot default Home launcher..." -ForegroundColor Cyan
 try {
+    Invoke-Adb -Serial $target -AdbArgs @('shell', 'settings', 'put', 'global', 'device_provisioned', '1') | Out-Null
+    Invoke-Adb -Serial $target -AdbArgs @('shell', 'settings', 'put', 'secure', 'user_setup_complete', '1') | Out-Null
+    Invoke-Adb -Serial $target -AdbArgs @('shell', 'settings', 'put', 'secure', 'tv_user_setup_complete', '1') | Out-Null
     Invoke-Adb -Serial $target -AdbArgs @('shell', 'cmd', 'package', 'set-home-activity', 'com.projector.launcher/.ui.MainActivity') | Write-Host
 } catch {
     Write-Host "[WARN] Could not auto-set default launcher via cmd package; set manually in Settings -> Display & Lock." -ForegroundColor Yellow
+}
+
+foreach ($stockLauncher in @('com.google.android.tvlauncher', 'com.google.android.apps.tv.launcherx', 'com.android.tv.launcher')) {
+    try {
+        Invoke-Adb -Serial $target -AdbArgs @('shell', 'pm', 'disable-user', '--user', '0', $stockLauncher) | Out-Null
+        Write-Host "Disabled stock launcher (reversible): $stockLauncher" -ForegroundColor DarkGray
+    } catch {
+        # Not installed on this device/emulator.
+    }
 }
 
 Write-Host "Launching com.projector.launcher/.ui.MainActivity..." -ForegroundColor Cyan
