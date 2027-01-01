@@ -1,0 +1,16 @@
+# Android / Gradle build artifacts and caches
+android/.gradle/
+android/.kotlin/
+android/local.properties
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# IDE & OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

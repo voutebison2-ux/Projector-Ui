@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Projector Launcher</string>
+    <string name="action_hdmi">HDMI</string>
+    <string name="action_mirror">AirPlay / Mirror</string>
+    <string name="action_wifi">Wi-Fi</string>
+    <string name="action_bluetooth">Bluetooth</string>
+    <string name="action_display">Display / Keystone</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_lock">Lock Screen</string>
+    <string name="action_sleep">Sleep Timer</string>
+    <string name="action_dimmer">Night Dim</string>
+    <string name="action_update">Check Update</string>
+    <string name="section_quick_actions">Quick Actions</string>
+    <string name="section_apps">Installed Apps</string>
+</resources>

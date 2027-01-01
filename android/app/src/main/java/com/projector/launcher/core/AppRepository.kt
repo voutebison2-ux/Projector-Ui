@@ -1,0 +1,176 @@
+package com.projector.launcher.core
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.util.LruCache
+
+class AppRepository(private val context: Context) {
+
+    private val packageManager: PackageManager = context.packageManager
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val iconCache = LruCache<String, Drawable>(MAX_CACHED_ICONS)
+
+    fun loadInstalledApps(): List<AppEntry> {
+        val entries = linkedMapOf<String, AppEntry>()
+        val pinned = getPinnedPackages()
+        val hidden = getHiddenPackages()
+
+        // Prefer Leanback/TV activities first so isTvApp stays true when an app declares both.
+        queryActivities(Intent.CATEGORY_LEANBACK_LAUNCHER, isTvApp = true, pinned = pinned, hidden = hidden, into = entries)
+        queryActivities(Intent.CATEGORY_LAUNCHER, isTvApp = false, pinned = pinned, hidden = hidden, into = entries)
+
+        return AppClassifier.sortApps(entries.values.toList())
+    }
+
+    fun getAppIcon(packageName: String): Drawable? {
+        iconCache.get(packageName)?.let { return it }
+        return try {
+            val drawable = packageManager.getApplicationIcon(packageName)
+            iconCache.put(packageName, drawable)
+            drawable
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+    }
+
+    fun getLaunchIntent(packageName: String): Intent? {
+        val intent = packageManager.getLeanbackLaunchIntentForPackage(packageName)
+            ?: packageManager.getLaunchIntentForPackage(packageName)
+        return intent?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+    }
+
+    fun recordLaunch(packageName: String, timestampMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_LAUNCH_PREFIX + packageName, timestampMs).apply()
+    }
+
+    fun getLastLaunchTime(packageName: String): Long {
+        return prefs.getLong(KEY_LAST_LAUNCH_PREFIX + packageName, 0L)
+    }
+
+    fun isPinned(packageName: String): Boolean = packageName in getPinnedPackages()
+
+    fun togglePin(packageName: String): Boolean {
+        val set = getPinnedPackages().toMutableSet()
+        val nowPinned = if (set.contains(packageName)) {
+            set.remove(packageName)
+            false
+        } else {
+            set.add(packageName)
+            true
+        }
+        prefs.edit().putStringSet(KEY_PINNED_PACKAGES, set).apply()
+        return nowPinned
+    }
+
+    fun getPinnedPackages(): Set<String> {
+        return prefs.getStringSet(KEY_PINNED_PACKAGES, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun hideApp(packageName: String) {
+        val set = getHiddenPackages().toMutableSet()
+        set.add(packageName)
+        prefs.edit().putStringSet(KEY_HIDDEN_PACKAGES, set).apply()
+    }
+
+    fun unhideApp(packageName: String) {
+        val set = getHiddenPackages().toMutableSet()
+        set.remove(packageName)
+        prefs.edit().putStringSet(KEY_HIDDEN_PACKAGES, set).apply()
+    }
+
+    fun getHiddenPackages(): Set<String> {
+        return prefs.getStringSet(KEY_HIDDEN_PACKAGES, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun getOverrideMirroringPackage(): String? {
+        return prefs.getString(KEY_OVERRIDE_MIRRORING, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setOverrideMirroringPackage(packageName: String?) {
+        prefs.edit().apply {
+            if (packageName.isNullOrBlank()) remove(KEY_OVERRIDE_MIRRORING)
+            else putString(KEY_OVERRIDE_MIRRORING, packageName)
+        }.apply()
+    }
+
+    fun getOverrideHdmiPackage(): String? {
+        return prefs.getString(KEY_OVERRIDE_HDMI, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setOverrideHdmiPackage(packageName: String?) {
+        prefs.edit().apply {
+            if (packageName.isNullOrBlank()) remove(KEY_OVERRIDE_HDMI)
+            else putString(KEY_OVERRIDE_HDMI, packageName)
+        }.apply()
+    }
+
+    fun findMirroringApp(apps: List<AppEntry>): AppEntry? {
+        val overridePkg = getOverrideMirroringPackage()
+        if (overridePkg != null) {
+            apps.firstOrNull { it.packageName == overridePkg }?.let { return it }
+            if (getLaunchIntent(overridePkg) != null) {
+                return AppEntry(
+                    packageName = overridePkg,
+                    label = resolveLabel(overridePkg),
+                    category = AppCategory.MIRRORING,
+                    isTvApp = true,
+                    lastLaunchedAt = getLastLaunchTime(overridePkg),
+                    isPinned = isPinned(overridePkg)
+                )
+            }
+        }
+        return apps.firstOrNull { it.category == AppCategory.MIRRORING }
+    }
+
+    fun trimMemory() {
+        iconCache.evictAll()
+    }
+
+    private fun queryActivities(
+        category: String,
+        isTvApp: Boolean,
+        pinned: Set<String>,
+        hidden: Set<String>,
+        into: MutableMap<String, AppEntry>
+    ) {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(category)
+        val resolveInfos = packageManager.queryIntentActivities(intent, 0)
+        for (info in resolveInfos) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (pkg == context.packageName || pkg in hidden || into.containsKey(pkg)) continue
+
+            val label = info.loadLabel(packageManager)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+            into[pkg] = AppEntry(
+                packageName = pkg,
+                label = label,
+                category = AppClassifier.classify(pkg, label),
+                isTvApp = isTvApp,
+                lastLaunchedAt = getLastLaunchTime(pkg),
+                isPinned = pkg in pinned
+            )
+        }
+    }
+
+    private fun resolveLabel(packageName: String): String {
+        return try {
+            val info = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(info).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "projector_launcher_prefs"
+        private const val KEY_LAST_LAUNCH_PREFIX = "last_launch_"
+        private const val KEY_OVERRIDE_MIRRORING = "override_mirroring_pkg"
+        private const val KEY_OVERRIDE_HDMI = "override_hdmi_pkg"
+        private const val KEY_PINNED_PACKAGES = "pinned_packages"
+        private const val KEY_HIDDEN_PACKAGES = "hidden_packages"
+        private const val MAX_CACHED_ICONS = 64
+    }
+}

@@ -1,0 +1,104 @@
+package com.projector.launcher.core.lock
+
+import android.content.Context
+
+enum class ClockDepthMode(val label: String) {
+    BEHIND("Behind"),
+    STRETCH("Stretch"),
+    FRONT("Front")
+}
+
+enum class ClockLayout(val label: String) {
+    HORIZONTAL("Horizontal"),
+    STACKED("Stacked")
+}
+
+enum class ClockFont(val label: String) {
+    BOLD("Bold"),
+    SERIF("Serif"),
+    THIN("Thin"),
+    MONO("Mono")
+}
+
+enum class ClockColorPreset(val label: String) {
+    ADAPTIVE("Adaptive"),
+    WHITE("White"),
+    LIQUID_GLASS("Glass"),
+    WARM_GOLD("Gold"),
+    ICE_BLUE("Ice"),
+    OBSIDIAN("Dark")
+}
+
+enum class ClockAnchor(val label: String) {
+    TOP_CENTER("Top Center"),
+    TOP_LEFT("Top Left"),
+    TOP_RIGHT("Top Right"),
+    CENTER("Center")
+}
+
+data class LockClockStyle(
+    val depthMode: ClockDepthMode = ClockDepthMode.BEHIND,
+    val layout: ClockLayout = ClockLayout.HORIZONTAL,
+    val font: ClockFont = ClockFont.BOLD,
+    val colorPreset: ClockColorPreset = ClockColorPreset.WHITE,
+    val anchor: ClockAnchor = ClockAnchor.TOP_CENTER,
+    val offsetXNorm: Float = 0f,
+    val offsetYNorm: Float = 0f,
+    val scale: Float = 1.0f,
+    val showDate: Boolean = true
+)
+
+class LockClockStyleStore(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun load(): LockClockStyle {
+        return LockClockStyle(
+            depthMode = enumOrDefault(prefs.getString(KEY_DEPTH_MODE, null), ClockDepthMode.BEHIND),
+            layout = enumOrDefault(prefs.getString(KEY_LAYOUT, null), ClockLayout.HORIZONTAL),
+            font = enumOrDefault(prefs.getString(KEY_FONT, null), ClockFont.BOLD),
+            colorPreset = enumOrDefault(prefs.getString(KEY_COLOR, null), ClockColorPreset.WHITE),
+            anchor = enumOrDefault(prefs.getString(KEY_ANCHOR, null), ClockAnchor.TOP_CENTER),
+            offsetXNorm = prefs.getFloat(KEY_OFFSET_X, 0f).coerceIn(-0.4f, 0.4f),
+            offsetYNorm = prefs.getFloat(KEY_OFFSET_Y, 0f).coerceIn(-0.3f, 0.45f),
+            scale = prefs.getFloat(KEY_SCALE, 1.0f).coerceIn(0.65f, 1.45f),
+            showDate = prefs.getBoolean(KEY_SHOW_DATE, true)
+        )
+    }
+
+    fun save(style: LockClockStyle) {
+        prefs.edit()
+            .putString(KEY_DEPTH_MODE, style.depthMode.name)
+            .putString(KEY_LAYOUT, style.layout.name)
+            .putString(KEY_FONT, style.font.name)
+            .putString(KEY_COLOR, style.colorPreset.name)
+            .putString(KEY_ANCHOR, style.anchor.name)
+            .putFloat(KEY_OFFSET_X, style.offsetXNorm.coerceIn(-0.4f, 0.4f))
+            .putFloat(KEY_OFFSET_Y, style.offsetYNorm.coerceIn(-0.3f, 0.45f))
+            .putFloat(KEY_SCALE, style.scale.coerceIn(0.65f, 1.45f))
+            .putBoolean(KEY_SHOW_DATE, style.showDate)
+            .apply()
+    }
+
+    private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
+        if (raw.isNullOrBlank()) return default
+        return try {
+            enumValueOf<T>(raw)
+        } catch (_: IllegalArgumentException) {
+            default
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "projector_clock_style_prefs"
+        private const val KEY_DEPTH_MODE = "depth_mode"
+        private const val KEY_LAYOUT = "layout"
+        private const val KEY_FONT = "font"
+        private const val KEY_COLOR = "color_preset"
+        private const val KEY_ANCHOR = "anchor"
+        private const val KEY_OFFSET_X = "offset_x"
+        private const val KEY_OFFSET_Y = "offset_y"
+        private const val KEY_SCALE = "scale"
+        private const val KEY_SHOW_DATE = "show_date"
+    }
+}
