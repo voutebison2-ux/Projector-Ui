@@ -154,10 +154,9 @@ class SceneBackdropManager(
                 )
                 val matteMs = SystemClock.elapsedRealtime() - t1
 
-                // 3. Live frosted liquid glass bake for PIN screen backdrop (NO cache lookup).
-                val t2 = SystemClock.elapsedRealtime()
-                val glass = glassBaker.bakeSync(backgroundId, wallpaper, glassConfig)
-                val glassMs = SystemClock.elapsedRealtime() - t2
+                // 3. No pre-rendered frosted glass bake on the live path — real-time LiquidGlassView
+                //    renders GPU/NEON SDF refraction, dispersion, and blur directly over the wallpaper.
+                val glassMs = 0L
 
                 // 4. Adaptive clock accent color from wallpaper sample grid.
                 val sw = 32
@@ -171,7 +170,7 @@ class SceneBackdropManager(
                 LiveSceneResult(
                     depthMap = depthMap,
                     cutout = cutout,
-                    glass = glass,
+                    glass = null,
                     accent = accent,
                     metrics = DepthPerfMetrics(
                         depthMs = depthMs,
@@ -206,7 +205,7 @@ class SceneBackdropManager(
     private data class LiveSceneResult(
         val depthMap: DepthMap,
         val cutout: Bitmap,
-        val glass: BakedGlassBackdrop,
+        val glass: BakedGlassBackdrop?,
         val accent: Int,
         val metrics: DepthPerfMetrics
     )

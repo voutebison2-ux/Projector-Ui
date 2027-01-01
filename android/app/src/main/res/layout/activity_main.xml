@@ -1,30 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#101217">
+    android:background="#0D1016">
 
     <!-- ================================================================ -->
-    <!-- SCREEN 3: PIC HOME INTERFACE (WITH LIVE WIDE SERIES BACKDROP)     -->
+    <!-- SCREEN 3: PIC HOME INTERFACE (LIVE TVMAZE BACKDROP + LIQUID GLASS)-->
     <!-- ================================================================ -->
     <FrameLayout
         android:id="@+id/homeContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- Wide "long" background cover fetched live from TVMaze for the focused series -->
-        <ImageView
-            android:id="@+id/imgHomeBackdrop"
+        <!-- Sibling backdrop layer sampled by all Home & Settings LiquidGlassViews -->
+        <FrameLayout
+            android:id="@+id/homeBackdropLayer"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.58"
-            android:contentDescription="@null"
-            android:scaleType="centerCrop" />
+            android:layout_height="match_parent">
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/home_backdrop_scrim" />
+            <ImageView
+                android:id="@+id/imgHomeBackdrop"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:alpha="0.62"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/home_backdrop_scrim" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -33,796 +40,567 @@
             android:clipToPadding="false"
             android:orientation="vertical">
 
-        <!-- Dark Top Brand Bar: PIC v0.00.001 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:background="#2A2D34"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="28dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.04"
-                android:text="PIC"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtVersion"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:text="v0.00.001"
-                android:textColor="#C4C9D4"
-                android:textSize="11sp" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <TextView
-                android:id="@+id/txtStatus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Wi-Fi: --  ·  BT: --  ·  Vol: --%"
-                android:textColor="#D0D5DF"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Main Header Row: Big Clock (left) + Segmented Pill Nav (right) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="28dp"
-            android:paddingTop="18dp"
-            android:paddingBottom="10dp">
-
-            <TextView
-                android:id="@+id/txtClock"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.03"
-                android:text="20:48"
-                android:textColor="#FFFFFF"
-                android:textSize="62sp"
-                android:textStyle="bold" />
-
-            <!-- Segmented Pill Bar: Home | Tv | Apps | HDMI | Settings -->
+            <!-- Dark Top Brand + Live Telemetry Bar -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="38dp"
-                android:background="@drawable/nav_rail_bg"
+                android:background="#A6181C24"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="3dp">
+                android:paddingHorizontal="28dp">
 
                 <TextView
-                    android:id="@+id/navHome"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/nav_tab_active_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="68dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="Home"
-                    android:textColor="#0E1014"
-                    android:textSize="13sp"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.06"
+                    android:text="PIC"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/navTv"
+                    android:id="@+id/txtVersion"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/nav_tab_idle_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="56dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="Tv"
-                    android:textColor="#E2E8F0"
-                    android:textSize="13sp" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="v0.02.000"
+                    android:textColor="#B8C0D0"
+                    android:textSize="11sp" />
 
                 <TextView
-                    android:id="@+id/navApps"
+                    android:id="@+id/txtPerfHud"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/nav_tab_idle_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="64dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="Apps"
-                    android:textColor="#E2E8F0"
-                    android:textSize="13sp" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="18dp"
+                    android:text="LIVE AGSL · --fps · CPU --% · RAM --MB"
+                    android:textColor="#8EE1C6"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <TextView
-                    android:id="@+id/navHdmi"
+                    android:id="@+id/txtStatus"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/nav_tab_idle_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="66dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="HDMI"
-                    android:textColor="#E2E8F0"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/navSettings"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/nav_tab_idle_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minWidth="82dp"
-                    android:paddingHorizontal="14dp"
-                    android:text="Settings"
-                    android:textColor="#E2E8F0"
-                    android:textSize="13sp" />
+                    android:layout_height="wrap_content"
+                    android:text="Wi-Fi: --  ·  BT: --  ·  Vol: --%"
+                    android:textColor="#D0D5DF"
+                    android:textSize="11sp" />
             </LinearLayout>
-        </LinearLayout>
 
-        <!-- Dynamic Tab Content Frame -->
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:paddingHorizontal="28dp"
-            android:paddingBottom="18dp">
-
-            <!-- HOME TAB: "tv shows" ranked portrait poster rail with 3D pop-out -->
+            <!-- Main Header Row: Big Clock (left) + Real Liquid Glass Nav Rail (right) -->
             <LinearLayout
-                android:id="@+id/paneHome"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:gravity="bottom"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="28dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="8dp">
 
                 <TextView
-                    android:id="@+id/txtHeroSeriesInfo"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/txtClock"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="Suits · Drama, Legal"
-                    android:textColor="#CBD5E1"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="tv shows"
+                    android:layout_weight="1"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.03"
+                    android:text="20:48"
                     android:textColor="#FFFFFF"
-                    android:textSize="17sp"
+                    android:textSize="54sp"
                     android:textStyle="bold" />
 
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvShows"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:descendantFocusability="afterDescendants"
-                    android:paddingEnd="28dp"
-                    android:paddingBottom="6dp" />
-            </LinearLayout>
-
-            <!-- TV TAB: AirPlay / Mirror + Streaming Apps -->
-            <LinearLayout
-                android:id="@+id/paneTv"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="16dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btnTvMirror"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="12dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="22dp"
-                        android:text="AirPlay / Screen Mirror"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnTvHdmi"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="22dp"
-                        android:text="Switch to HDMI"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <TextView
+                <!-- Real QWEA0 LiquidGlassView wrapping: Home | Apps | HDMI | Settings -->
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/glassNavRail"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:text="streaming &amp; media apps"
-                    android:textColor="#9EA6B8"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvTvApps"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipToPadding="false"
-                    android:descendantFocusability="afterDescendants" />
-            </LinearLayout>
-
-            <!-- APPS TAB: All Installed Apps Grid -->
-            <LinearLayout
-                android:id="@+id/paneApps"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/txtAppsHeader"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:text="installed apps · long-press to pin"
-                    android:textColor="#9EA6B8"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvApps"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipToPadding="false"
-                    android:descendantFocusability="afterDescendants" />
-            </LinearLayout>
-
-            <!-- HDMI TAB: HDMI Sources & Wireless Mirroring -->
-            <ScrollView
-                android:id="@+id/paneHdmi"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:id="@+id/hdmiContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingTop="8dp" />
-            </ScrollView>
-
-            <!-- SETTINGS TAB: 100% In-App Hub (General | Wi-Fi | Bluetooth | Updates) -->
-            <LinearLayout
-                android:id="@+id/paneSettings"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:paddingTop="4dp"
-                android:visibility="gone">
-
-                <!-- Sub-tab rail -->
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:layout_marginBottom="14dp"
-                    android:background="@drawable/nav_rail_bg"
-                    android:orientation="horizontal"
-                    android:padding="3dp">
-
-                    <TextView
-                        android:id="@+id/setTabGeneral"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_active_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="16dp"
-                        android:text="General"
-                        android:textColor="#0E1014"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/setTabWifi"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_idle_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="16dp"
-                        android:text="Wi-Fi"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/setTabBluetooth"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_idle_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="16dp"
-                        android:text="Bluetooth"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/setTabUpdates"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_idle_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="16dp"
-                        android:text="Updates"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- GENERAL -->
-                <ScrollView
-                    android:id="@+id/setPaneGeneral"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1">
+                    android:layout_height="44dp"
+                    app:adaptiveTint="true"
+                    app:bevelWidth="20dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.14"
+                    app:glassMaterial="regular"
+                    app:glassTint="#1C2434"
+                    app:glassTintStrength="0.34"
+                    app:refractionHeight="14dp"
+                    app:sensorHighlight="true">
 
                     <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="10dp"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/btnLock"
-                                android:layout_width="0dp"
-                                android:layout_height="50dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="Lock Screen"
-                                android:textColor="#FFFFFF"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:id="@+id/btnChooseWallpaper"
-                                android:layout_width="0dp"
-                                android:layout_height="50dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="Lock Editor"
-                                android:textColor="#FFFFFF"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:id="@+id/btnTogglePin"
-                                android:layout_width="0dp"
-                                android:layout_height="50dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="PIN Lock: On (1111)"
-                                android:textColor="#FFFFFF"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:id="@+id/btnDimmer"
-                                android:layout_width="0dp"
-                                android:layout_height="50dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="@string/action_dimmer"
-                                android:textColor="#FFFFFF"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:id="@+id/btnSleep"
-                                android:layout_width="0dp"
-                                android:layout_height="50dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="@string/action_sleep"
-                                android:textColor="#FFFFFF"
-                                android:textSize="14sp" />
-                        </LinearLayout>
-
-                        <!-- In-App Audio Controls -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="12dp"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/btnVolDown"
-                                android:layout_width="0dp"
-                                android:layout_height="46dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="Volume -"
-                                android:textColor="#FFFFFF"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/btnVolMute"
-                                android:layout_width="0dp"
-                                android:layout_height="46dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="Mute / Unmute"
-                                android:textColor="#FFFFFF"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/btnVolUp"
-                                android:layout_width="0dp"
-                                android:layout_height="46dp"
-                                android:layout_marginEnd="10dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="Volume +"
-                                android:textColor="#FFFFFF"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/btnDisplay"
-                                android:layout_width="0dp"
-                                android:layout_height="46dp"
-                                android:layout_weight="1"
-                                android:background="@drawable/tv_focus_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:text="Keystone (HW)"
-                                android:textColor="#CBD5E1"
-                                android:textSize="13sp" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:id="@+id/txtSystemDiag"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="PIC v0.01.000 · Compact R8"
-                            android:textColor="#9EA6B8"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-                </ScrollView>
-
-                <!-- IN-APP WI-FI -->
-                <LinearLayout
-                    android:id="@+id/setPaneWifi"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/txtWifiSummary"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Wi-Fi: --"
-                            android:textColor="#FFFFFF"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnScanWifi"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:background="@drawable/tv_focus_bg"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="18dp"
-                            android:text="Scan Networks"
-                            android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
-                    </LinearLayout>
-
-                    <!-- In-app Wi-Fi password connect row -->
-                    <LinearLayout
-                        android:id="@+id/wifiConnectBar"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:visibility="gone">
+                        android:padding="4dp">
 
                         <TextView
-                            android:id="@+id/txtSelectedSsid"
+                            android:id="@+id/navHome"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="10dp"
-                            android:textColor="#7CC4FA"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <EditText
-                            android:id="@+id/etWifiPassword"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_marginEnd="10dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/tv_focus_bg"
-                            android:hint="Wi-Fi Password"
-                            android:inputType="textPassword"
-                            android:paddingHorizontal="14dp"
-                            android:singleLine="true"
-                            android:textColor="#FFFFFF"
-                            android:textColorHint="#7E8799"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/btnConnectWifi"
-                            android:layout_width="wrap_content"
-                            android:layout_height="42dp"
+                            android:layout_height="match_parent"
                             android:background="@drawable/nav_tab_active_bg"
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingHorizontal="20dp"
-                            android:text="Connect"
+                            android:minWidth="72dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="Home"
                             android:textColor="#0E1014"
                             android:textSize="13sp"
                             android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/navApps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_idle_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:minWidth="68dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="Apps"
+                            android:textColor="#F1F5F9"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/navHdmi"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_idle_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:minWidth="68dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="HDMI"
+                            android:textColor="#F1F5F9"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/navSettings"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_idle_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:minWidth="84dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="Settings"
+                            android:textColor="#F1F5F9"
+                            android:textSize="13sp" />
                     </LinearLayout>
+                </com.example.liquidglass.LiquidGlassView>
+            </LinearLayout>
 
-                    <ScrollView
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1">
+            <!-- Dynamic Tab Content Frame -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingHorizontal="28dp"
+                android:paddingBottom="14dp">
 
-                        <LinearLayout
-                            android:id="@+id/wifiListContainer"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical" />
-                    </ScrollView>
-                </LinearLayout>
-
-                <!-- IN-APP BLUETOOTH -->
-                <LinearLayout
-                    android:id="@+id/setPaneBluetooth"
+                <!-- HOME TAB: Recommended Shows + Most Used Apps + HDMI & Cast Quick Row -->
+                <ScrollView
+                    android:id="@+id/paneHome"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:fillViewport="true"
+                    android:scrollbars="none">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="vertical"
+                        android:paddingBottom="18dp">
+
+                        <!-- Section 1: Recommended Shows -->
+                        <TextView
+                            android:id="@+id/txtHeroSeriesInfo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:layout_marginBottom="2dp"
+                            android:text="Suits  ·  Drama, Legal"
+                            android:textColor="#CBD5E1"
+                            android:textSize="12sp" />
 
                         <TextView
-                            android:id="@+id/txtBtSummary"
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Bluetooth: --"
+                            android:layout_marginBottom="6dp"
+                            android:text="Recommended Shows"
                             android:textColor="#FFFFFF"
-                            android:textSize="14sp"
+                            android:textSize="17sp"
                             android:textStyle="bold" />
 
-                        <TextView
-                            android:id="@+id/btnToggleBt"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginEnd="10dp"
-                            android:background="@drawable/tv_focus_bg"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="16dp"
-                            android:text="Toggle BT"
-                            android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/btnScanBt"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:background="@drawable/tv_focus_bg"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="18dp"
-                            android:text="Scan Devices"
-                            android:textColor="#FFFFFF"
-                            android:textSize="13sp" />
-                    </LinearLayout>
-
-                    <ScrollView
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1">
-
-                        <LinearLayout
-                            android:id="@+id/btListContainer"
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/rvShows"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical" />
-                    </ScrollView>
-                </LinearLayout>
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:descendantFocusability="afterDescendants"
+                            android:paddingEnd="24dp"
+                            android:paddingBottom="8dp" />
 
-                <!-- IN-APP UPDATES & 2-VERSION ROLLBACK -->
-                <ScrollView
-                    android:id="@+id/setPaneUpdates"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical">
-
+                        <!-- Section 2: Most Used Apps -->
                         <TextView
-                            android:id="@+id/txtUpdateSummary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="4dp"
-                            android:text="PIC v0.01.000 (Big.Release.Fix)"
+                            android:layout_marginTop="10dp"
+                            android:layout_marginBottom="8dp"
+                            android:text="Most Used Apps"
                             android:textColor="#FFFFFF"
                             android:textSize="16sp"
                             android:textStyle="bold" />
 
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/rvMostUsedApps"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:descendantFocusability="afterDescendants"
+                            android:paddingEnd="24dp"
+                            android:paddingBottom="8dp" />
+
+                        <!-- Section 3: HDMI & Cast Quick Cards -->
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="12dp"
-                            android:text="Repo: voutebison2-ux/Projector-Ui · Keeps current + last 2 rollback versions on GitHub"
-                            android:textColor="#9EA6B8"
-                            android:textSize="12sp" />
+                            android:layout_marginTop="10dp"
+                            android:layout_marginBottom="8dp"
+                            android:text="HDMI &amp; Inputs"
+                            android:textColor="#FFFFFF"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/homeHdmiRow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clipChildren="false"
+                                android:clipToPadding="false"
+                                android:orientation="horizontal"
+                                android:paddingEnd="24dp" />
+                        </HorizontalScrollView>
+                    </LinearLayout>
+                </ScrollView>
+
+                <!-- APPS TAB: All Installed Apps Grid -->
+                <LinearLayout
+                    android:id="@+id/paneApps"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/txtAppsHeader"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:text="installed apps · long-press to pin"
+                        android:textColor="#CBD5E1"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvApps"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
+                        android:descendantFocusability="afterDescendants" />
+                </LinearLayout>
+
+                <!-- HDMI TAB: HDMI Sources & Wireless Mirroring -->
+                <ScrollView
+                    android:id="@+id/paneHdmi"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/hdmiContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="8dp" />
+                </ScrollView>
+
+                <!-- SETTINGS TAB: Real 2-Pane Liquid Glass Settings -->
+                <LinearLayout
+                    android:id="@+id/paneSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="horizontal"
+                    android:paddingTop="4dp"
+                    android:visibility="gone">
+
+                    <!-- Left Liquid Glass Sidebar -->
+                    <com.example.liquidglass.LiquidGlassView
+                        android:id="@+id/glassSettingsSidebar"
+                        android:layout_width="230dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="16dp"
+                        app:bevelWidth="22dp"
+                        app:cornerRadius="22dp"
+                        app:dispersionStrength="0.12"
+                        app:glassMaterial="regular"
+                        app:glassTint="#101520"
+                        app:glassTintStrength="0.48"
+                        app:refractionHeight="14dp"
+                        app:sensorHighlight="true">
 
                         <LinearLayout
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="14dp"
-                            android:orientation="horizontal">
+                            android:layout_height="match_parent"
+                            android:orientation="vertical"
+                            android:padding="12dp">
 
                             <TextView
-                                android:id="@+id/btnUpdate"
                                 android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:layout_marginTop="4dp"
+                                android:layout_marginBottom="10dp"
+                                android:letterSpacing="0.06"
+                                android:text="SETTINGS"
+                                android:textColor="#94A3B8"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/setCatDisplay"
+                                android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:layout_marginEnd="10dp"
-                                android:background="@drawable/nav_tab_active_bg"
+                                android:layout_marginBottom="4dp"
+                                android:background="@drawable/settings_cat_active_bg"
                                 android:clickable="true"
                                 android:focusable="true"
-                                android:gravity="center"
-                                android:paddingHorizontal="20dp"
-                                android:text="Check for Update"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Display &amp; Lock"
                                 android:textColor="#0E1014"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
 
                             <TextView
-                                android:id="@+id/btnSettings"
-                                android:layout_width="wrap_content"
+                                android:id="@+id/setCatSecurity"
+                                android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:background="@drawable/tv_focus_bg"
+                                android:layout_marginBottom="4dp"
+                                android:background="@drawable/nav_tab_idle_bg"
                                 android:clickable="true"
                                 android:focusable="true"
-                                android:gravity="center"
-                                android:paddingHorizontal="16dp"
-                                android:text="System Fallback"
-                                android:textColor="#9EA6B8"
-                                android:textSize="12sp" />
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Security &amp; Proximity"
+                                android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/setCatWifi"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:layout_marginBottom="4dp"
+                                android:background="@drawable/nav_tab_idle_bg"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Wi-Fi"
+                                android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/setCatBluetooth"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:layout_marginBottom="4dp"
+                                android:background="@drawable/nav_tab_idle_bg"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Bluetooth"
+                                android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/setCatAudio"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:layout_marginBottom="4dp"
+                                android:background="@drawable/nav_tab_idle_bg"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Audio"
+                                android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/setCatUpdates"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:background="@drawable/nav_tab_idle_bg"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Updates &amp; About"
+                                android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
                         </LinearLayout>
+                    </com.example.liquidglass.LiquidGlassView>
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="8dp"
-                            android:text="Previous versions (Rollback up to 2)"
-                            android:textColor="#CBD5E1"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
+                    <!-- Right Liquid Glass Detail Panel -->
+                    <com.example.liquidglass.LiquidGlassView
+                        android:id="@+id/glassSettingsDetail"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        app:bevelWidth="22dp"
+                        app:cornerRadius="22dp"
+                        app:dispersionStrength="0.12"
+                        app:glassMaterial="regular"
+                        app:glassTint="#0E131D"
+                        app:glassTintStrength="0.52"
+                        app:refractionHeight="14dp"
+                        app:sensorHighlight="true">
 
-                        <LinearLayout
-                            android:id="@+id/rollbackListContainer"
+                        <ScrollView
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical" />
-                    </LinearLayout>
-                </ScrollView>
+                            android:layout_height="match_parent"
+                            android:scrollbars="none">
 
-            </LinearLayout>
+                            <LinearLayout
+                                android:id="@+id/settingsDetailContainer"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="20dp">
 
-        </FrameLayout>
+                                <!-- Dynamic heading + rows filled per selected category -->
+                                <TextView
+                                    android:id="@+id/txtSettingsTitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Display &amp; Lock"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="20sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/txtSettingsSubtitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:layout_marginBottom="14dp"
+                                    android:text="Wallpaper, lock editor, media controls, dimmer &amp; sleep timer"
+                                    android:textColor="#A3B1C6"
+                                    android:textSize="12sp" />
+
+                                <!-- Inline Wi-Fi password connect bar (only shown inside Wi-Fi category) -->
+                                <LinearLayout
+                                    android:id="@+id/wifiConnectBar"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginBottom="12dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/txtSelectedSsid"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginEnd="10dp"
+                                        android:textColor="#7CC4FA"
+                                        android:textSize="13sp"
+                                        android:textStyle="bold" />
+
+                                    <EditText
+                                        android:id="@+id/etWifiPassword"
+                                        android:layout_width="0dp"
+                                        android:layout_height="42dp"
+                                        android:layout_marginEnd="10dp"
+                                        android:layout_weight="1"
+                                        android:background="@drawable/settings_row_bg"
+                                        android:hint="Wi-Fi Password"
+                                        android:inputType="textPassword"
+                                        android:paddingHorizontal="14dp"
+                                        android:singleLine="true"
+                                        android:textColor="#FFFFFF"
+                                        android:textColorHint="#94A3B8"
+                                        android:textSize="13sp" />
+
+                                    <TextView
+                                        android:id="@+id/btnConnectWifi"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="42dp"
+                                        android:background="@drawable/nav_tab_active_bg"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="center"
+                                        android:paddingHorizontal="20dp"
+                                        android:text="Connect"
+                                        android:textColor="#0E1014"
+                                        android:textSize="13sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <!-- Visual Volume Bar (only shown inside Audio category) -->
+                                <ProgressBar
+                                    android:id="@+id/audioVolumeBar"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="10dp"
+                                    android:layout_marginBottom="14dp"
+                                    android:max="100"
+                                    android:progress="50"
+                                    android:progressTint="#8EE1C6"
+                                    android:visibility="gone" />
+
+                                <LinearLayout
+                                    android:id="@+id/settingsRowsContainer"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="vertical" />
+                            </LinearLayout>
+                        </ScrollView>
+                    </com.example.liquidglass.LiquidGlassView>
+                </LinearLayout>
+
+            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 
     <!-- ================================================================ -->
-    <!-- SCREEN 1: LOCK SCREEN (CLOCK BEHIND FOREGROUND DEPTH CUTOUT)      -->
+    <!-- SCREEN 1: LOCK SCREEN (DEPTH CLOCK + LIVE GLASS MEDIA & METRICS)  -->
     <!-- ================================================================ -->
     <FrameLayout
         android:id="@+id/lockClockOverlay"
@@ -833,27 +611,31 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <!-- Optional animated video/GIF/live-shader layer plays behind depth cutout -->
-        <com.projector.launcher.ui.AnimatedWallpaperView
-            android:id="@+id/animatedLockWallpaper"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone" />
-
-        <com.projector.launcher.ui.ParallaxDepthView
-            android:id="@+id/depthLockView"
+        <!-- Sibling wallpaper host sampled by all Lock Screen LiquidGlassViews -->
+        <FrameLayout
+            android:id="@+id/lockWallpaperHost"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <!-- Adaptive One UI + Apple clock sits BETWEEN wallpaper and foreground subject cutout -->
-            <com.projector.launcher.ui.AdaptiveLockClockView
-                android:id="@+id/adaptiveClockView"
+            <com.projector.launcher.ui.AnimatedWallpaperView
+                android:id="@+id/animatedLockWallpaper"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent" />
+                android:layout_height="match_parent"
+                android:visibility="gone" />
 
-        </com.projector.launcher.ui.ParallaxDepthView>
+            <com.projector.launcher.ui.ParallaxDepthView
+                android:id="@+id/depthLockView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
 
-        <!-- Optional grayscale depth-map overlay (sits ABOVE ParallaxDepthView, never clipped) -->
+                <com.projector.launcher.ui.AdaptiveLockClockView
+                    android:id="@+id/adaptiveClockView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </com.projector.launcher.ui.ParallaxDepthView>
+        </FrameLayout>
+
+        <!-- Optional grayscale depth-map overlay -->
         <ImageView
             android:id="@+id/imgDepthPreview"
             android:layout_width="match_parent"
@@ -863,70 +645,222 @@
             android:scaleType="centerCrop"
             android:visibility="gone" />
 
-        <!-- Subtle real-time performance readout (no pre-rendering on Lock Screen) -->
-        <TextView
-            android:id="@+id/txtLockPerf"
+        <!-- Top-left Real-Time Processor & Depth Telemetry Pill (Liquid Glass) -->
+        <com.example.liquidglass.LiquidGlassView
+            android:id="@+id/glassLockPerf"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="start|top"
-            android:layout_marginStart="24dp"
+            android:layout_marginStart="22dp"
             android:layout_marginTop="16dp"
-            android:background="#660A0D14"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
-            android:text="LIVE · Depth --ms · Matte --ms"
-            android:textColor="#D8DEE9"
-            android:textSize="11sp" />
+            app:bevelWidth="16dp"
+            app:cornerRadius="999dp"
+            app:dispersionStrength="0.12"
+            app:glassMaterial="regular"
+            app:glassTint="#0C111B"
+            app:glassTintStrength="0.38"
+            app:refractionHeight="10dp"
+            app:sensorHighlight="true">
 
-        <!-- Minimal centered bottom handle pill matching the wireframe (NEVER occluded by cutout) -->
+            <TextView
+                android:id="@+id/txtLockPerf"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="7dp"
+                android:text="LIVE AGSL · --fps · CPU --% · Depth --ms"
+                android:textColor="#E2E8F0"
+                android:textSize="11sp" />
+        </com.example.liquidglass.LiquidGlassView>
+
+        <!-- Top-right Phone Proximity Status Badge (shown when enabled) -->
+        <com.example.liquidglass.LiquidGlassView
+            android:id="@+id/glassProximityBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|top"
+            android:layout_marginTop="16dp"
+            android:layout_marginEnd="22dp"
+            android:visibility="gone"
+            app:bevelWidth="16dp"
+            app:cornerRadius="999dp"
+            app:dispersionStrength="0.12"
+            app:glassMaterial="regular"
+            app:glassTint="#0C1924"
+            app:glassTintStrength="0.40"
+            app:refractionHeight="10dp"
+            app:sensorHighlight="true">
+
+            <TextView
+                android:id="@+id/txtProximityBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="7dp"
+                android:text="Phone Proximity: Watching"
+                android:textColor="#8EE1C6"
+                android:textSize="11sp" />
+        </com.example.liquidglass.LiquidGlassView>
+
+        <!-- Bottom-left Toggleable Liquid Glass Media Player -->
+        <com.example.liquidglass.LiquidGlassView
+            android:id="@+id/glassLockMedia"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|bottom"
+            android:layout_marginStart="24dp"
+            android:layout_marginBottom="18dp"
+            app:bevelWidth="20dp"
+            app:cornerRadius="24dp"
+            app:dispersionStrength="0.14"
+            app:glassMaterial="regular"
+            app:glassTint="#0D121C"
+            app:glassTintStrength="0.38"
+            app:refractionHeight="14dp"
+            app:sensorHighlight="true">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp">
+
+                <LinearLayout
+                    android:layout_width="168dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/txtLockMediaTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Media Controls"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtLockMediaSubtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Ready · Play / Pause"
+                        android:textColor="#CBD5E1"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnMediaPrev"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/pin_key_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="⏮"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btnMediaPlayPause"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/nav_tab_active_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="▶"
+                    android:textColor="#0E1014"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnMediaNext"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/pin_key_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="⏭"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </com.example.liquidglass.LiquidGlassView>
+
+        <!-- Minimal centered bottom handle pill -->
         <View
             android:id="@+id/lockBottomBar"
-            android:layout_width="140dp"
+            android:layout_width="136dp"
             android:layout_height="5dp"
             android:layout_gravity="center_horizontal|bottom"
             android:layout_marginBottom="20dp"
             android:background="@drawable/pill_handle_bg" />
 
-        <!-- Compact Lock Screen Customize & Depth Map controls (bottom-right, NEVER occluded) -->
-        <LinearLayout
+        <!-- Bottom-right Liquid Glass Lock Screen Actions -->
+        <com.example.liquidglass.LiquidGlassView
+            android:id="@+id/glassLockActions"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end|bottom"
-            android:layout_marginEnd="28dp"
+            android:layout_marginEnd="24dp"
             android:layout_marginBottom="18dp"
-            android:orientation="horizontal">
+            app:bevelWidth="18dp"
+            app:cornerRadius="999dp"
+            app:dispersionStrength="0.14"
+            app:glassMaterial="regular"
+            app:glassTint="#0D121C"
+            app:glassTintStrength="0.34"
+            app:refractionHeight="12dp"
+            app:sensorHighlight="true">
 
-            <TextView
-                android:id="@+id/btnLockPickImage"
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginEnd="10dp"
-                android:background="@drawable/tv_focus_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="16dp"
-                android:text="Customize"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:padding="4dp">
 
-            <TextView
-                android:id="@+id/btnLockDepthPreview"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:background="@drawable/tv_focus_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="16dp"
-                android:text="Depth Map"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/btnLockPickImage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/nav_tab_idle_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="16dp"
+                    android:text="Customize"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnLockDepthPreview"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:background="@drawable/nav_tab_idle_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="16dp"
+                    android:text="Depth Map"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </com.example.liquidglass.LiquidGlassView>
     </FrameLayout>
 
     <!-- ================================================================ -->
-    <!-- SCREEN 2: NUMERIC PIN UNLOCK (PRE-RENDERED LIQUID GLASS BACKDROP) -->
+    <!-- SCREEN 2: REAL-TIME LIQUID GLASS UNLOCK (PIN CODE / PATTERN DOTS) -->
     <!-- ================================================================ -->
     <FrameLayout
         android:id="@+id/lockPinOverlay"
@@ -937,7 +871,7 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <!-- Full-bleed pre-rendered frosted backdrop (zero per-frame blur cost) -->
+        <!-- Live unblurred wallpaper sampled in real time by QWEA0 LiquidGlassView -->
         <ImageView
             android:id="@+id/imgPinBackdrop"
             android:layout_width="match_parent"
@@ -948,225 +882,308 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#800A0D14" />
+            android:background="#44070A10" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingTop="14dp"
-            android:paddingBottom="18dp">
+        <!-- Top handle pill (click or Back returns to Clock) -->
+        <View
+            android:id="@+id/pinTopBar"
+            android:layout_width="132dp"
+            android:layout_height="5dp"
+            android:layout_gravity="center_horizontal|top"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/pill_handle_bg"
+            android:clickable="true"
+            android:focusable="true" />
 
-            <!-- Top handle pill (click or press Back to return to Clock) -->
-            <View
-                android:id="@+id/pinTopBar"
-                android:layout_width="132dp"
-                android:layout_height="5dp"
-                android:background="@drawable/pill_handle_bg"
-                android:clickable="true"
-                android:focusable="true" />
+        <!-- Centered Real Liquid Glass Unlock Card -->
+        <com.example.liquidglass.LiquidGlassView
+            android:id="@+id/glassUnlockCard"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            app:bevelWidth="28dp"
+            app:cornerRadius="32dp"
+            app:dispersionStrength="0.16"
+            app:glassMaterial="regular"
+            app:glassTint="#101622"
+            app:glassTintStrength="0.26"
+            app:refractionHeight="20dp"
+            app:sensorHighlight="true">
 
-            <!-- 4-digit PIN display (matches "1111" in wireframe) -->
-            <TextView
-                android:id="@+id/txtPinValue"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="320dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:letterSpacing="0.22"
-                android:text="••••"
-                android:textColor="#FFFFFF"
-                android:textSize="38sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtPinHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:layout_marginBottom="16dp"
-                android:text="Enter PIN (default 1111)"
-                android:textColor="#CBD5E1"
-                android:textSize="12sp" />
-
-            <!-- Classic 3x3 + centered 0 circular keypad -->
-            <GridLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:columnCount="3"
-                android:rowCount="4">
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="24dp"
+                android:paddingTop="20dp"
+                android:paddingBottom="18dp">
 
                 <TextView
-                    android:id="@+id/key1"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="1"
+                    android:id="@+id/txtPinValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.22"
+                    android:text="••••"
                     android:textColor="#FFFFFF"
-                    android:textSize="22sp"
+                    android:textSize="34sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/key2"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="2"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    android:id="@+id/txtPinHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="14dp"
+                    android:text="Enter PIN (default 1111)"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp" />
 
-                <TextView
-                    android:id="@+id/key3"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="3"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                <!-- PIN Keypad Container -->
+                <GridLayout
+                    android:id="@+id/pinKeypadContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:columnCount="3"
+                    android:rowCount="4">
 
-                <TextView
-                    android:id="@+id/key4"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="4"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key1"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="1"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/key5"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="5"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key2"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="2"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/key6"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="6"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key3"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="3"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/key7"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="7"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key4"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="4"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/key8"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="8"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key5"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="5"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/key9"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="9"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key6"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="6"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/keyBack"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="←"
-                    android:textColor="#CBD5E1"
-                    android:textSize="20sp" />
+                    <TextView
+                        android:id="@+id/key7"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="7"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/key0"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="0"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/key8"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="8"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
 
+                    <TextView
+                        android:id="@+id/key9"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="9"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/keyBack"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="←"
+                        android:textColor="#CBD5E1"
+                        android:textSize="19sp" />
+
+                    <TextView
+                        android:id="@+id/key0"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="0"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/keyDel"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:layout_margin="6dp"
+                        android:background="@drawable/pin_key_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="⌫"
+                        android:textColor="#CBD5E1"
+                        android:textSize="18sp" />
+                </GridLayout>
+
+                <!-- 3x3 Pattern Dots Container -->
+                <LinearLayout
+                    android:id="@+id/patternDotsContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <com.projector.launcher.ui.PatternDotsLockView
+                        android:id="@+id/patternDotsView"
+                        android:layout_width="228dp"
+                        android:layout_height="228dp" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnPatternClear"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="10dp"
+                            android:background="@drawable/tv_focus_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="18dp"
+                            android:text="Clear"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnPatternUnlock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:background="@drawable/nav_tab_active_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="20dp"
+                            android:text="Unlock"
+                            android:textColor="#0E1014"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Seamless PIN / Dots fallback switcher -->
                 <TextView
-                    android:id="@+id/keyDel"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
-                    android:layout_margin="7dp"
-                    android:background="@drawable/pin_key_bg"
+                    android:id="@+id/btnSwitchUnlockChallenge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/settings_row_bg"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="⌫"
-                    android:textColor="#CBD5E1"
-                    android:textSize="18sp" />
-            </GridLayout>
-        </LinearLayout>
+                    android:paddingHorizontal="16dp"
+                    android:text="Switch to Pattern Dots"
+                    android:textColor="#E2E8F0"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </com.example.liquidglass.LiquidGlassView>
     </FrameLayout>
 
     <!-- ================================================================ -->
-    <!-- ONE UI + APPLE LOCK SCREEN EDITOR DOCK (LIVE PREVIEW ABOVE)       -->
+    <!-- ONE UI + APPLE LOCK SCREEN EDITOR DOCK (REAL LIQUID GLASS)        -->
     <!-- ================================================================ -->
     <FrameLayout
         android:id="@+id/wallpaperOverlay"
@@ -1175,462 +1192,486 @@
         android:background="@android:color/transparent"
         android:visibility="gone">
 
-        <LinearLayout
+        <com.example.liquidglass.LiquidGlassView
+            android:id="@+id/glassEditorDock"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="#E811151E"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="vertical"
-            android:paddingHorizontal="26dp"
-            android:paddingTop="14dp"
-            android:paddingBottom="16dp">
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="14dp"
+            app:bevelWidth="24dp"
+            app:cornerRadius="26dp"
+            app:dispersionStrength="0.14"
+            app:glassMaterial="regular"
+            app:glassTint="#0E121B"
+            app:glassTintStrength="0.52"
+            app:refractionHeight="16dp"
+            app:sensorHighlight="true">
 
-            <!-- Editor header tabs: Image | Depth | Position | Style   +   Done -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_marginBottom="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="18dp"
-                    android:text="Lock Screen Editor"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:background="@drawable/nav_rail_bg"
-                    android:orientation="horizontal"
-                    android:padding="2dp">
-
-                    <TextView
-                        android:id="@+id/edTabImage"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_active_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Image"
-                        android:textColor="#0E1014"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/edTabDepth"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_idle_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Depth"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/edTabPosition"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_idle_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Position"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/edTabStyle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/nav_tab_idle_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Style"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <TextView
-                    android:id="@+id/btnWallpaperDone"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:background="@drawable/nav_tab_active_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="20dp"
-                    android:text="Done"
-                    android:textColor="#0E1014"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- TAB 1: IMAGE -->
-            <LinearLayout
-                android:id="@+id/edPaneImage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:paddingHorizontal="22dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
+                    android:layout_height="38dp"
+                    android:layout_marginBottom="12dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/btnBrowseGallery"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="18dp"
+                        android:text="Lock Screen Editor"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/nav_rail_bg"
+                        android:orientation="horizontal"
+                        android:padding="2dp">
+
+                        <TextView
+                            android:id="@+id/edTabImage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_active_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="14dp"
+                            android:text="Image"
+                            android:textColor="#0E1014"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/edTabDepth"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_idle_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="14dp"
+                            android:text="Depth"
+                            android:textColor="#E2E8F0"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/edTabPosition"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_idle_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="14dp"
+                            android:text="Position"
+                            android:textColor="#E2E8F0"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/edTabStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/nav_tab_idle_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="14dp"
+                            android:text="Style"
+                            android:textColor="#E2E8F0"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/btnWallpaperDone"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/nav_tab_active_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="20dp"
+                        android:text="Done"
+                        android:textColor="#0E1014"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- TAB 1: IMAGE -->
+                <LinearLayout
+                    android:id="@+id/edPaneImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnBrowseGallery"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="10dp"
+                            android:background="@drawable/tv_focus_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="14dp"
+                            android:text="Browse Files"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnRotateWallpaper"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="12dp"
+                            android:background="@drawable/tv_focus_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="14dp"
+                            android:text="Rotate 90°"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/txtWallpaperCount"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Loading wallpapers…"
+                            android:textColor="#CBD5E1"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvWallpapers"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:descendantFocusability="afterDescendants" />
+                </LinearLayout>
+
+                <!-- TAB 2: DEPTH -->
+                <LinearLayout
+                    android:id="@+id/edPaneDepth"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnClockDepthMode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="10dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:text="Mode: Behind"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnDepthMinus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="14dp"
+                        android:text="Cut -"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/txtDepthThreshold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="Depth Cut: 36%"
+                        android:textColor="#E2E8F0"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnDepthPlus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
                         android:layout_marginEnd="10dp"
                         android:background="@drawable/tv_focus_bg"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="14dp"
-                        android:text="Browse Files"
+                        android:text="Cut +"
                         android:textColor="#FFFFFF"
-                        android:textSize="12sp" />
+                        android:textSize="13sp" />
 
                     <TextView
-                        android:id="@+id/btnRotateWallpaper"
+                        android:id="@+id/btnModalDepthPreview"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="10dp"
                         android:background="@drawable/tv_focus_bg"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="14dp"
-                        android:text="Rotate 90°"
+                        android:text="Depth Map: Off"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnToggleParallax"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="14dp"
+                        android:text="Parallax: On"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- TAB 3: POSITION -->
+                <LinearLayout
+                    android:id="@+id/edPanePosition"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnClockAnchor"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:text="Anchor: Top Center"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnMoveLeft"
+                        android:layout_width="46dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="←"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/btnMoveUp"
+                        android:layout_width="46dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="↑"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/btnMoveDown"
+                        android:layout_width="46dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="↓"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/btnMoveRight"
+                        android:layout_width="46dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="→"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/btnResetPosition"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:text="Reset Pos"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- TAB 4: STYLE -->
+                <LinearLayout
+                    android:id="@+id/edPaneStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnClockLayout"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Layout: Horizontal"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp" />
 
                     <TextView
-                        android:id="@+id/txtWallpaperCount"
+                        android:id="@+id/btnClockFont"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Loading wallpapers…"
-                        android:textColor="#9EA6B8"
-                        android:textSize="11sp" />
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Font: Bold"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnClockColor"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Color: White"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnScaleMinus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Size -"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnScalePlus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Size +"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnToggleDate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Date: On"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnToggleMediaPlayer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="Media: On"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
                 </LinearLayout>
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvWallpapers"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clipToPadding="false"
-                    android:descendantFocusability="afterDescendants" />
             </LinearLayout>
-
-            <!-- TAB 2: DEPTH -->
-            <LinearLayout
-                android:id="@+id/edPaneDepth"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="10dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/btnClockDepthMode"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="16dp"
-                    android:text="Mode: Behind"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnDepthMinus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Cut -"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/txtDepthThreshold"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:text="Depth Cut: 36%"
-                    android:textColor="#E2E8F0"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnDepthPlus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Cut +"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnModalDepthPreview"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Depth Map: Off"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnToggleParallax"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Parallax: On"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <!-- TAB 3: POSITION -->
-            <LinearLayout
-                android:id="@+id/edPanePosition"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="10dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/btnClockAnchor"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="12dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="16dp"
-                    android:text="Anchor: Top Center"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnMoveLeft"
-                    android:layout_width="46dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="←"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/btnMoveUp"
-                    android:layout_width="46dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="↑"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/btnMoveDown"
-                    android:layout_width="46dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="↓"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/btnMoveRight"
-                    android:layout_width="46dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="12dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="→"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/btnResetPosition"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="16dp"
-                    android:text="Reset Pos"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <!-- TAB 4: STYLE -->
-            <LinearLayout
-                android:id="@+id/edPaneStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="10dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/btnClockLayout"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Layout: Horizontal"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnClockFont"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Font: Bold"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnClockColor"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Color: White"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnScaleMinus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="Size -"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnScalePlus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="Size +"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btnToggleDate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:background="@drawable/tv_focus_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="14dp"
-                    android:text="Date: On"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-        </LinearLayout>
+        </com.example.liquidglass.LiquidGlassView>
     </FrameLayout>
 
-    <!-- Non-blocking Night / Bedroom Cinema Dimmer Overlay -->
+    <!-- Night Dimmer Overlay -->
     <View
         android:id="@+id/dimOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0"
         android:background="#000000"
         android:clickable="false"
         android:focusable="false"
-        android:importantForAccessibility="no"
         android:visibility="gone" />
-
 </FrameLayout>

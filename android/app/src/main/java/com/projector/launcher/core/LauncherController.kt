@@ -22,7 +22,34 @@ class LauncherController(private val context: Context) {
 
     fun refresh() {
         val apps = appRepository.loadInstalledApps()
-        val recentApps = apps.filter { it.lastLaunchedAt > 0L }.take(MAX_RECENT_APPS)
+        val recentApps = apps.filter { it.lastLaunchedAt > 0L }
+            .sortedByDescending { it.lastLaunchedAt }
+            .take(MAX_RECENT_APPS)
+
+        val used = apps
+            .filter { it.launchCount > 0 || it.lastLaunchedAt > 0L }
+            .sortedWith(
+                compareByDescending<AppEntry> { it.launchCount }
+                    .thenByDescending { it.lastLaunchedAt }
+            )
+        val mostUsed = linkedMapOf<String, AppEntry>()
+        for (app in used) {
+            if (mostUsed.size >= MAX_MOST_USED_APPS) break
+            mostUsed[app.packageName] = app
+        }
+        if (mostUsed.size < MAX_MOST_USED_APPS) {
+            val fallback = apps.sortedWith(
+                compareByDescending<AppEntry> { it.isPinned }
+                    .thenBy { categoryRank(it.category) }
+                    .thenByDescending { it.isTvApp }
+                    .thenBy { it.label.lowercase() }
+            )
+            for (app in fallback) {
+                if (mostUsed.size >= MAX_MOST_USED_APPS) break
+                mostUsed.putIfAbsent(app.packageName, app)
+            }
+        }
+
         val mirroringApp = appRepository.findMirroringApp(apps)
         val hdmiSources = hdmiController.listHdmiSources(apps)
         val status = systemController.readSystemStatus()
@@ -30,10 +57,20 @@ class LauncherController(private val context: Context) {
         _state.value = LauncherState(
             apps = apps,
             recentApps = recentApps,
+            mostUsedApps = mostUsed.values.toList(),
             mirroringApp = mirroringApp,
             hdmiSources = hdmiSources,
             status = status
         )
+    }
+
+    private fun categoryRank(category: AppCategory): Int = when (category) {
+        AppCategory.STREAMING -> 0
+        AppCategory.MEDIA -> 1
+        AppCategory.MIRRORING -> 2
+        AppCategory.HDMI -> 3
+        AppCategory.UTILITY -> 4
+        AppCategory.OTHER -> 5
     }
 
     fun refreshStatusOnly() {
@@ -99,5 +136,6 @@ class LauncherController(private val context: Context) {
 
     companion object {
         private const val MAX_RECENT_APPS = 8
+        private const val MAX_MOST_USED_APPS = 8
     }
 }

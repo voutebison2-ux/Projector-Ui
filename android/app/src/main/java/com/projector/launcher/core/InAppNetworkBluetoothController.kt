@@ -54,6 +54,8 @@ class InAppNetworkBluetoothController(context: Context) {
     private val _btStatus = MutableStateFlow("Bluetooth: --")
     val btStatus: StateFlow<String> = _btStatus.asStateFlow()
 
+    var onDeviceRssi: ((address: String, rssi: Int) -> Unit)? = null
+
     private val discoveredBt = linkedMapOf<String, BtDeviceItem>()
     private var receiverRegistered = false
 
@@ -70,6 +72,10 @@ class InAppNetworkBluetoothController(context: Context) {
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     }
                     if (device != null) {
+                        val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE).toInt()
+                        if (rssi != Short.MIN_VALUE.toInt()) {
+                            onDeviceRssi?.invoke(device.address, rssi)
+                        }
                         addDiscoveredBt(device)
                         emitBtList()
                     }

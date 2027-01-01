@@ -14,16 +14,12 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.widget.FrameLayout
 import com.projector.launcher.core.anim.FluidSpring
-import com.projector.launcher.core.depth.PosterPopOutAnalysis
 import kotlin.math.max
 
 /**
- * Fluid 3D poster card powered by [FluidSpring.HEAVY_MASS]:
- * - If [PosterPopOutAnalysis] detected people with clean headroom, each person pops out on their
- *   OWN SEPARATED depth layer (different lift height & parallax speed!), strictly clipped on the
- *   left, right, and bottom so NO ragged side overhangs or double-vision artifacts ever appear!
- * - For tight close-ups (e.g. Breaking Bad) or non-person posters, uses sleek 3D physical card
- *   tilt, inner depth zoom, flowing Liquid Glass specular sheen, and luminous rim accent.
+ * Clean fluid poster card with zero depth/pop-out segmentation overhead:
+ * keeps the crisp "opens in" kinetic scale, inner zoom, subtle 3D tilt sheen,
+ * and luminous accent rim glow powered by [FluidSpring.HEAVY_MASS].
  */
 class PopOutPosterCardView @JvmOverloads constructor(
     context: Context,
@@ -32,9 +28,8 @@ class PopOutPosterCardView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private var posterBitmap: Bitmap? = null
-    private var analysis: PosterPopOutAnalysis? = null
 
-    private val popSpring = FluidSpring.heavyMass(0f)
+    private val openSpring = FluidSpring.heavyMass(0f)
     private val nxSpring = FluidSpring.water(0f)
     private val nySpring = FluidSpring.water(0f)
     private var lastFrameMs = 0L
@@ -49,34 +44,30 @@ class PopOutPosterCardView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val cornerRadius = 14f * density
     private val clipPath = Path()
-    private val topOpenClipPath = Path()
     private val boundsRect = RectF()
     private val drawMatrix = Matrix()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f * density
+        strokeWidth = 2.2f * density
         color = accentColor
     }
 
     init {
         setWillNotDraw(false)
-        clipChildren = false
-        clipToPadding = false
     }
 
-    fun setPoster(poster: Bitmap?, popOut: PosterPopOutAnalysis? = null) {
+    fun setPoster(poster: Bitmap?) {
         posterBitmap = poster
-        analysis = popOut
         invalidate()
     }
 
     fun setFocusedPop(focused: Boolean) {
-        val prev = popSpring.target
-        popSpring.target = if (focused) 1f else 0f
+        val prev = openSpring.target
+        openSpring.target = if (focused) 1f else 0f
         if (focused && prev == 0f) {
-            popSpring.addImpulse(2.1f) // physical kinetic lift
+            openSpring.addImpulse(2.0f)
         }
         if (!focused) {
             nxSpring.target = 0f
@@ -98,10 +89,6 @@ class PopOutPosterCardView @JvmOverloads constructor(
         boundsRect.set(0f, 0f, w.toFloat(), h.toFloat())
         clipPath.reset()
         clipPath.addRoundRect(boundsRect, cornerRadius, cornerRadius, Path.Direction.CW)
-
-        // Clips strictly left/right/bottom inside card frame while allowing ONLY top headroom breakout!
-        topOpenClipPath.reset()
-        topOpenClipPath.addRect(0f, -h * 0.35f, w.toFloat(), h.toFloat(), Path.Direction.CW)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -113,40 +100,31 @@ class PopOutPosterCardView @JvmOverloads constructor(
         val dt = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0.004f, 0.05f) else 0.016f
         lastFrameMs = now
 
-        val pMoving = popSpring.step(dt)
+        val pMoving = openSpring.step(dt)
         val xMoving = nxSpring.step(dt)
         val yMoving = nySpring.step(dt)
 
-        val pop = popSpring.value.coerceIn(0f, 1.35f)
+        val open = openSpring.value.coerceIn(0f, 1.3f)
         val nx = nxSpring.value
         val ny = nySpring.value
-        val a = analysis
-        val hasSeparatedPeople = a != null && a.canBreakTopEdge && a.personCutouts.isNotEmpty()
-
-        // 1. Rounded clipped base poster (slightly dimmed when separated people lift forward).
-        val base = if (hasSeparatedPeople && pop > 0.1f && a?.darkenedBase != null && !a.darkenedBase.isRecycled) {
-            a.darkenedBase
-        } else {
-            posterBitmap
-        }
+        val base = posterBitmap
 
         if (base != null && !base.isRecycled) {
             canvas.save()
             canvas.clipPath(clipPath)
-            val dx = -nx * 5f * density * pop
-            val dy = -ny * 3.5f * density * pop
-            val zoom = if (hasSeparatedPeople) 1.0f + 0.03f * pop else 1.0f + 0.07f * pop
+            val dx = -nx * 4.5f * density * open
+            val dy = -ny * 3.0f * density * open
+            val zoom = 1.0f + 0.07f * open
             drawCenterCrop(canvas, base, dx, dy, zoom)
 
-            // 2. Flowing Liquid Glass specular sheen sweeping across the poster with 3D tilt angle.
-            if (pop > 0.03f) {
-                val sheenShift = nx * w * 0.45f
+            if (open > 0.03f) {
+                val sheenShift = nx * w * 0.42f
                 sheenPaint.shader = LinearGradient(
                     -w * 0.4f + sheenShift, -h * 0.2f,
                     w * 0.9f + sheenShift, h * 0.7f,
                     intArrayOf(
                         Color.argb(0, 255, 255, 255),
-                        Color.argb((pop * 54).toInt().coerceIn(0, 80), 235, 246, 255),
+                        Color.argb((open * 58).toInt().coerceIn(0, 86), 235, 246, 255),
                         Color.argb(0, 255, 255, 255)
                     ),
                     floatArrayOf(0.15f, 0.50f, 0.85f),
@@ -157,34 +135,14 @@ class PopOutPosterCardView @JvmOverloads constructor(
             canvas.restore()
         }
 
-        // 3. Crisp accent rim border.
-        if (pop > 0.04f) {
-            rimPaint.alpha = (pop * 230).toInt().coerceIn(0, 255)
+        if (open > 0.04f) {
+            rimPaint.alpha = (open * 235).toInt().coerceIn(0, 255)
             val inset = rimPaint.strokeWidth * 0.5f
             boundsRect.set(inset, inset, w - inset, h - inset)
             canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, rimPaint)
         }
 
         super.onDraw(canvas)
-
-        // 4. Separated multi-person layers: each person floats on their OWN depth plane!
-        //    Strictly clipped on LEFT, RIGHT, and BOTTOM — ZERO side overhangs or double-vision.
-        if (hasSeparatedPeople && a != null && pop > 0.02f) {
-            canvas.save()
-            canvas.clipPath(topOpenClipPath)
-            for (i in a.personCutouts.indices) {
-                val cutout = a.personCutouts[i]
-                if (cutout.isRecycled) continue
-                val layerDepth = a.cutoutDepths.getOrElse(i) { 1f }
-                val liftY = -(10f + 8f * layerDepth) * density * pop + ny * (3f + 3f * layerDepth) * density * pop
-                val shiftX = nx * (4f + 5f * layerDepth) * density * pop
-                val scale = 1.0f + (0.04f + 0.06f * layerDepth) * pop
-                bitmapPaint.alpha = (pop * 255).toInt().coerceIn(0, 255)
-                drawCenterCrop(canvas, cutout, shiftX, liftY, scale)
-            }
-            bitmapPaint.alpha = 255
-            canvas.restore()
-        }
 
         if (pMoving || xMoving || yMoving) {
             postInvalidateOnAnimation()

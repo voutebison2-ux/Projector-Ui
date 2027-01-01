@@ -28,4 +28,14 @@ class PinSequenceHasherTest {
         assertFalse(PinSequenceHasher.verifyNumericPin("1234", hash))
         assertFalse(PinSequenceHasher.verifyNumericPin("", hash))
     }
+
+    @Test
+    fun hashesAndVerifiesDotPattern() {
+        val pattern = listOf(0, 1, 2, 5)
+        val hash = PinSequenceHasher.hashPattern(pattern)
+        assertEquals(64, hash.length)
+        assertTrue(PinSequenceHasher.verifyPattern(pattern, hash))
+        assertFalse(PinSequenceHasher.verifyPattern(listOf(0, 1, 5, 2), hash))
+        assertFalse(PinSequenceHasher.verifyPattern(emptyList(), hash))
+    }
 }

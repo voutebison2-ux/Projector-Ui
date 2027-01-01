@@ -44,11 +44,19 @@ class AppRepository(private val context: Context) {
     }
 
     fun recordLaunch(packageName: String, timestampMs: Long = System.currentTimeMillis()) {
-        prefs.edit().putLong(KEY_LAST_LAUNCH_PREFIX + packageName, timestampMs).apply()
+        val nextCount = getLaunchCount(packageName) + 1
+        prefs.edit()
+            .putLong(KEY_LAST_LAUNCH_PREFIX + packageName, timestampMs)
+            .putInt(KEY_LAUNCH_COUNT_PREFIX + packageName, nextCount)
+            .apply()
     }
 
     fun getLastLaunchTime(packageName: String): Long {
         return prefs.getLong(KEY_LAST_LAUNCH_PREFIX + packageName, 0L)
+    }
+
+    fun getLaunchCount(packageName: String): Int {
+        return prefs.getInt(KEY_LAUNCH_COUNT_PREFIX + packageName, 0)
     }
 
     fun isPinned(packageName: String): Boolean = packageName in getPinnedPackages()
@@ -119,6 +127,7 @@ class AppRepository(private val context: Context) {
                     category = AppCategory.MIRRORING,
                     isTvApp = true,
                     lastLaunchedAt = getLastLaunchTime(overridePkg),
+                    launchCount = getLaunchCount(overridePkg),
                     isPinned = isPinned(overridePkg)
                 )
             }
@@ -150,6 +159,7 @@ class AppRepository(private val context: Context) {
                 category = AppClassifier.classify(pkg, label),
                 isTvApp = isTvApp,
                 lastLaunchedAt = getLastLaunchTime(pkg),
+                launchCount = getLaunchCount(pkg),
                 isPinned = pkg in pinned
             )
         }
@@ -167,6 +177,7 @@ class AppRepository(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "projector_launcher_prefs"
         private const val KEY_LAST_LAUNCH_PREFIX = "last_launch_"
+        private const val KEY_LAUNCH_COUNT_PREFIX = "launch_count_"
         private const val KEY_OVERRIDE_MIRRORING = "override_mirroring_pkg"
         private const val KEY_OVERRIDE_HDMI = "override_hdmi_pkg"
         private const val KEY_PINNED_PACKAGES = "pinned_packages"

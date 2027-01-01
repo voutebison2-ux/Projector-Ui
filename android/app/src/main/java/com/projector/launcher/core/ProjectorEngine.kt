@@ -16,6 +16,8 @@ import com.projector.launcher.core.glass.LiquidGlassBaker
 import com.projector.launcher.core.lock.LockClockStyle
 import com.projector.launcher.core.lock.LockClockStyleStore
 import com.projector.launcher.core.lock.LockScreenController
+import com.projector.launcher.core.lock.PhoneProximityController
+import com.projector.launcher.core.media.LockMediaController
 import com.projector.launcher.core.media.SeriesArtworkService
 import com.projector.launcher.core.perf.IdleProcessingScheduler
 import com.projector.launcher.core.perf.PosterDepthPipeline
@@ -47,10 +49,14 @@ class ProjectorEngine(context: Context) {
     val launcher = LauncherController(context)
     val updater = SelfUpdateController(context)
     val lockScreen = LockScreenController(appContext)
+    val proximity = PhoneProximityController(appContext)
+    val lockMedia = LockMediaController(appContext)
     val clockStyleStore = LockClockStyleStore(appContext)
     val wallpapers = WallpaperRepository(appContext)
     val seriesArtwork = SeriesArtworkService()
-    val networkBt = InAppNetworkBluetoothController(appContext)
+    val networkBt = InAppNetworkBluetoothController(appContext).apply {
+        onDeviceRssi = { addr, rssi -> proximity.onRssiReading(addr, rssi) }
+    }
     val scheduler = IdleProcessingScheduler(idleQuietWindowMs = 350L)
     val depthCache = DepthCache(appContext)
     val depthEstimator = HeuristicDepthEstimator()
@@ -137,6 +143,12 @@ class ProjectorEngine(context: Context) {
                 launcher.refreshStatusOnly()
             }
         }
+    }
+
+    fun lockManually() {
+        proximity.notifyManualLock()
+        loadActiveWallpaper(forceReload = false)
+        lockScreen.lockNow()
     }
 
     fun updateClockStyle(transform: (LockClockStyle) -> LockClockStyle) {
@@ -322,6 +334,7 @@ class ProjectorEngine(context: Context) {
 
     fun shutdown() {
         stopListening()
+        proximity.stopMonitoring()
         idleJob?.cancel()
         sleepTimer.cancel()
         scheduler.shutdown()

@@ -92,5 +92,15 @@ object FluidViewPhysics {
         s.kick()
     }
 
+    /**
+     * Damped horizontal shake for incorrect PIN or pattern dot attempts.
+     */
+    fun springShake(view: View, amplitudePx: Float = 24f) {
+        val s = stateFor(view)
+        s.transX.target = 0f
+        s.transX.addImpulse(amplitudePx * 18f)
+        s.kick()
+    }
+
     private const val TAG_KEY = 0x50494353 // "PICS"
 }

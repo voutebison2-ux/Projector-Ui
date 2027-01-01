@@ -45,7 +45,8 @@ data class LockClockStyle(
     val offsetXNorm: Float = 0f,
     val offsetYNorm: Float = 0f,
     val scale: Float = 1.0f,
-    val showDate: Boolean = true
+    val showDate: Boolean = true,
+    val showMediaPlayer: Boolean = true
 )
 
 class LockClockStyleStore(context: Context) {
@@ -62,7 +63,8 @@ class LockClockStyleStore(context: Context) {
             offsetXNorm = prefs.getFloat(KEY_OFFSET_X, 0f).coerceIn(-0.4f, 0.4f),
             offsetYNorm = prefs.getFloat(KEY_OFFSET_Y, 0f).coerceIn(-0.3f, 0.45f),
             scale = prefs.getFloat(KEY_SCALE, 1.0f).coerceIn(0.65f, 1.45f),
-            showDate = prefs.getBoolean(KEY_SHOW_DATE, true)
+            showDate = prefs.getBoolean(KEY_SHOW_DATE, true),
+            showMediaPlayer = prefs.getBoolean(KEY_SHOW_MEDIA_PLAYER, true)
         )
     }
 
@@ -77,6 +79,7 @@ class LockClockStyleStore(context: Context) {
             .putFloat(KEY_OFFSET_Y, style.offsetYNorm.coerceIn(-0.3f, 0.45f))
             .putFloat(KEY_SCALE, style.scale.coerceIn(0.65f, 1.45f))
             .putBoolean(KEY_SHOW_DATE, style.showDate)
+            .putBoolean(KEY_SHOW_MEDIA_PLAYER, style.showMediaPlayer)
             .apply()
     }
 
@@ -100,5 +103,6 @@ class LockClockStyleStore(context: Context) {
         private const val KEY_OFFSET_Y = "offset_y"
         private const val KEY_SCALE = "scale"
         private const val KEY_SHOW_DATE = "show_date"
+        private const val KEY_SHOW_MEDIA_PLAYER = "show_media_player"
     }
 }

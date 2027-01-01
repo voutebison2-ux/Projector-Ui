@@ -23,6 +23,7 @@ data class AppEntry(
     val category: AppCategory,
     val isTvApp: Boolean,
     val lastLaunchedAt: Long = 0L,
+    val launchCount: Int = 0,
     val isPinned: Boolean = false
 )
 
@@ -44,6 +45,7 @@ data class SystemStatus(
 data class LauncherState(
     val apps: List<AppEntry> = emptyList(),
     val recentApps: List<AppEntry> = emptyList(),
+    val mostUsedApps: List<AppEntry> = emptyList(),
     val mirroringApp: AppEntry? = null,
     val hdmiSources: List<HdmiSource> = emptyList(),
     val status: SystemStatus = SystemStatus(
