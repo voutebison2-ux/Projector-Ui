@@ -117,13 +117,29 @@ class LockScreenController(context: Context) {
     fun unlockImmediate() {
         keyBuffer.clear()
         pinBuffer.setLength(0)
+        clearFailures()
         _state.value = buildState(stage = LockStage.UNLOCKED)
+    }
+
+    fun refreshLockout(nowMs: Long = System.currentTimeMillis()): Int {
+        val rem = remainingLockoutSec(nowMs)
+        val current = _state.value
+        val nextError = if (rem == 0 && current.isLockedOut) null else current.errorMessage
+        _state.value = buildState(stage = current.stage, errorMessage = nextError, nowMs = nowMs)
+        return rem
     }
 
     fun onDigit(digit: Int): Boolean {
         if (digit !in 0..9) return false
         val current = _state.value
         if (current.stage == LockStage.UNLOCKED) return false
+
+        val now = System.currentTimeMillis()
+        if (remainingLockoutSec(now) > 0) {
+            pinBuffer.setLength(0)
+            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = null, nowMs = now)
+            return false
+        }
 
         val expectedHash = prefs.getString(KEY_NUMERIC_PIN_HASH, null)
         val requiredLength = prefs.getInt(KEY_NUMERIC_PIN_LENGTH, DEFAULT_NUMERIC_PIN.length)
@@ -134,7 +150,7 @@ class LockScreenController(context: Context) {
 
         if (current.stage == LockStage.CLOCK || activeChallengeMode != UnlockMode.PIN) {
             activeChallengeMode = UnlockMode.PIN
-            _state.value = buildState(stage = LockStage.PIN_PAD)
+            _state.value = buildState(stage = LockStage.PIN_PAD, nowMs = now)
         }
 
         if (pinBuffer.length >= requiredLength) {
@@ -143,7 +159,7 @@ class LockScreenController(context: Context) {
         pinBuffer.append(digit)
 
         if (pinBuffer.length < requiredLength) {
-            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = null)
+            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = null, nowMs = now)
             return false
         }
 
@@ -151,10 +167,13 @@ class LockScreenController(context: Context) {
         val ok = PinSequenceHasher.verifyNumericPin(attempt, expectedHash)
         pinBuffer.setLength(0)
         return if (ok) {
-            _state.value = buildState(stage = LockStage.UNLOCKED)
+            clearFailures()
+            _state.value = buildState(stage = LockStage.UNLOCKED, nowMs = now)
             true
         } else {
-            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = "Wrong PIN — try again")
+            val cooldown = recordFailure(now)
+            val err = if (cooldown > 0) null else "Wrong PIN — try again"
+            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = err, nowMs = now)
             false
         }
     }
@@ -169,21 +188,29 @@ class LockScreenController(context: Context) {
 
     fun onPatternSubmitted(dots: List<Int>): Boolean {
         if (_state.value.stage == LockStage.UNLOCKED) return false
+        val now = System.currentTimeMillis()
+        if (remainingLockoutSec(now) > 0) {
+            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = null, nowMs = now)
+            return false
+        }
         val expectedHash = prefs.getString(KEY_PATTERN_HASH, null)
         if (expectedHash.isNullOrBlank()) {
             unlockImmediate()
             return true
         }
         if (dots.size < MIN_PATTERN_DOTS) {
-            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = "Connect at least 4 dots")
+            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = "Connect at least 4 dots", nowMs = now)
             return false
         }
         val ok = PinSequenceHasher.verifyPattern(dots, expectedHash)
         return if (ok) {
-            _state.value = buildState(stage = LockStage.UNLOCKED)
+            clearFailures()
+            _state.value = buildState(stage = LockStage.UNLOCKED, nowMs = now)
             true
         } else {
-            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = "Wrong pattern — try again")
+            val cooldown = recordFailure(now)
+            val err = if (cooldown > 0) null else "Wrong pattern — try again"
+            _state.value = buildState(stage = LockStage.PIN_PAD, errorMessage = err, nowMs = now)
             false
         }
     }
@@ -194,6 +221,13 @@ class LockScreenController(context: Context) {
     fun onDpadKey(key: DpadKey): Boolean {
         val current = _state.value
         if (!current.isLocked) return false
+
+        val now = System.currentTimeMillis()
+        if (remainingLockoutSec(now) > 0) {
+            keyBuffer.clear()
+            _state.value = buildState(stage = current.stage, errorMessage = null, nowMs = now)
+            return false
+        }
 
         val pinHash = prefs.getString(KEY_PIN_HASH, null)
         val pinLength = prefs.getInt(KEY_PIN_LENGTH, 0)
@@ -207,17 +241,20 @@ class LockScreenController(context: Context) {
 
         keyBuffer.add(key)
         if (keyBuffer.size < pinLength) {
-            _state.value = buildState(stage = current.stage, errorMessage = null)
+            _state.value = buildState(stage = current.stage, errorMessage = null, nowMs = now)
             return false
         }
 
         val ok = PinSequenceHasher.verify(keyBuffer, pinHash)
         keyBuffer.clear()
         return if (ok) {
-            _state.value = buildState(stage = LockStage.UNLOCKED)
+            clearFailures()
+            _state.value = buildState(stage = LockStage.UNLOCKED, nowMs = now)
             true
         } else {
-            _state.value = buildState(stage = current.stage, errorMessage = "Incorrect sequence — try again")
+            val cooldown = recordFailure(now)
+            val err = if (cooldown > 0) null else "Incorrect sequence — try again"
+            _state.value = buildState(stage = current.stage, errorMessage = err, nowMs = now)
             false
         }
     }
@@ -243,6 +280,7 @@ class LockScreenController(context: Context) {
     fun setNumericPin(pin: String) {
         val clean = pin.trim()
         require(clean.isNotEmpty() && clean.all { it.isDigit() }) { "PIN must contain digits only" }
+        clearFailures()
         prefs.edit()
             .putString(KEY_NUMERIC_PIN_HASH, PinSequenceHasher.hashNumericPin(clean))
             .putInt(KEY_NUMERIC_PIN_LENGTH, clean.length)
@@ -254,6 +292,7 @@ class LockScreenController(context: Context) {
 
     fun setPattern(dots: List<Int>) {
         require(dots.size >= MIN_PATTERN_DOTS && dots.all { it in 0..8 }) { "Pattern must contain at least 4 dots (0..8)" }
+        clearFailures()
         prefs.edit()
             .putString(KEY_PATTERN_HASH, PinSequenceHasher.hashPattern(dots))
             .putInt(KEY_PATTERN_LENGTH, dots.size)
@@ -263,6 +302,7 @@ class LockScreenController(context: Context) {
     }
 
     fun clearNumericPin() {
+        clearFailures()
         prefs.edit()
             .remove(KEY_NUMERIC_PIN_HASH)
             .remove(KEY_NUMERIC_PIN_LENGTH)
@@ -343,7 +383,37 @@ class LockScreenController(context: Context) {
         return !prefs.getString(KEY_PIN_HASH, null).isNullOrBlank()
     }
 
-    private fun buildState(stage: LockStage, errorMessage: String? = null): LockScreenState {
+    private fun getFailedAttempts(): Int = prefs.getInt(KEY_FAILED_ATTEMPTS, 0)
+
+    private fun getLockoutUntilMs(): Long = prefs.getLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+
+    private fun remainingLockoutSec(nowMs: Long = System.currentTimeMillis()): Int =
+        LockoutPolicy.remainingSeconds(getLockoutUntilMs(), nowMs)
+
+    private fun recordFailure(nowMs: Long = System.currentTimeMillis()): Int {
+        val next = getFailedAttempts() + 1
+        val cooldownSec = LockoutPolicy.cooldownSecondsForFailures(next)
+        val untilMs = if (cooldownSec > 0) nowMs + cooldownSec * 1_000L else 0L
+        prefs.edit()
+            .putInt(KEY_FAILED_ATTEMPTS, next)
+            .putLong(KEY_LOCKOUT_UNTIL_MS, untilMs)
+            .apply()
+        return cooldownSec
+    }
+
+    private fun clearFailures() {
+        if (getFailedAttempts() == 0 && getLockoutUntilMs() == 0L) return
+        prefs.edit()
+            .putInt(KEY_FAILED_ATTEMPTS, 0)
+            .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+            .apply()
+    }
+
+    private fun buildState(
+        stage: LockStage,
+        errorMessage: String? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): LockScreenState {
         val config = getConfig()
         val required = when (activeChallengeMode) {
             UnlockMode.PIN -> if (hasNumericPin()) {
@@ -354,6 +424,9 @@ class LockScreenController(context: Context) {
             UnlockMode.DOTS -> prefs.getInt(KEY_PATTERN_LENGTH, DEFAULT_PATTERN.size)
             UnlockMode.NONE -> 0
         }
+        val attempts = getFailedAttempts()
+        val untilMs = getLockoutUntilMs()
+        val remaining = LockoutPolicy.remainingSeconds(untilMs, nowMs)
         return LockScreenState(
             isLocked = stage != LockStage.UNLOCKED,
             stage = stage,
@@ -363,7 +436,10 @@ class LockScreenController(context: Context) {
             enteredKeys = keyBuffer.size,
             requiredKeys = required,
             enteredPin = pinBuffer.toString(),
-            errorMessage = errorMessage
+            errorMessage = errorMessage,
+            failedAttempts = attempts,
+            lockoutUntilMs = untilMs,
+            lockoutRemainingSeconds = remaining
         )
     }
 
@@ -386,6 +462,8 @@ class LockScreenController(context: Context) {
         private const val KEY_PATTERN_HASH = "pattern_hash"
         private const val KEY_PATTERN_LENGTH = "pattern_length"
         private const val KEY_PATTERN_INITIALIZED = "pattern_initialized"
+        private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+        private const val KEY_LOCKOUT_UNTIL_MS = "lockout_until_ms"
         private const val DEFAULT_IDLE_TIMEOUT_SEC = 300
     }
 }

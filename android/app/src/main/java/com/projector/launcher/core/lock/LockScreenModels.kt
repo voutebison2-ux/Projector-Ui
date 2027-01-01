@@ -38,5 +38,10 @@ data class LockScreenState(
     val enteredKeys: Int = 0,
     val requiredKeys: Int = 0,
     val enteredPin: String = "",
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val failedAttempts: Int = 0,
+    val lockoutUntilMs: Long = 0L,
+    val lockoutRemainingSeconds: Int = 0
+) {
+    val isLockedOut: Boolean get() = lockoutRemainingSeconds > 0
+}

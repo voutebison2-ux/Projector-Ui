@@ -42,7 +42,6 @@
             android:name=".ui.MainActivity"
             android:clearTaskOnLaunch="true"
             android:configChanges="keyboard|keyboardHidden|navigation|screenLayout|screenSize|smallestScreenSize|uiMode"
-            android:directBootAware="true"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"

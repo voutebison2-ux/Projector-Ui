@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -88,6 +89,7 @@ import com.projector.launcher.core.lock.LockClockStyle
 import com.projector.launcher.core.lock.LockScreenController
 import com.projector.launcher.core.lock.LockScreenState
 import com.projector.launcher.core.lock.LockStage
+import com.projector.launcher.core.lock.LockoutPolicy
 import com.projector.launcher.core.lock.ProximityState
 import com.projector.launcher.core.lock.UnlockMode
 import com.projector.launcher.core.media.GalleryItem
@@ -169,7 +171,8 @@ class MainActivity : Activity() {
     private lateinit var txtHomeWeather: TextView
     private lateinit var txtLockWeather: TextView
     private lateinit var homeHeaderRow: View
-    private lateinit var glassSearchBubble: LiquidGlassView
+    private lateinit var matteDummyBackdrop: View
+    private lateinit var btnSearchBubble: View
     private lateinit var imgSearchBubbleIcon: ImageView
     private lateinit var expandedSearchBar: View
     private lateinit var imgExpandedSearchIcon: ImageView
@@ -231,6 +234,7 @@ class MainActivity : Activity() {
     private var remoteQrBitmap: Bitmap? = null
     private var searchJob: Job? = null
     private var idleScreensaverJob: Job? = null
+    private var lockoutCountdownJob: Job? = null
     private var lastFastModeState: Boolean = false
 
     private lateinit var rootFrame: View
@@ -593,7 +597,8 @@ class MainActivity : Activity() {
         txtHomeWeather = findViewById(R.id.txtHomeWeather)
         txtLockWeather = findViewById(R.id.txtLockWeather)
         homeHeaderRow = findViewById(R.id.homeHeaderRow)
-        glassSearchBubble = findViewById(R.id.glassSearchBubble)
+        matteDummyBackdrop = findViewById(R.id.matteDummyBackdrop)
+        btnSearchBubble = findViewById(R.id.btnSearchBubble)
         imgSearchBubbleIcon = findViewById(R.id.imgSearchBubbleIcon)
         expandedSearchBar = findViewById(R.id.expandedSearchBar)
         imgExpandedSearchIcon = findViewById(R.id.imgExpandedSearchIcon)
@@ -733,7 +738,7 @@ class MainActivity : Activity() {
             0f
         }
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT &&
-            (glass === glassNavRail || glass === glassSearchBubble || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
+            (glass === glassNavRail || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
         if (isLight) {
             glass.setGlassTint(Color.rgb(245, 249, 255), (bend.tintStrength + 0.16f + extraContrast).coerceIn(0.45f, 0.78f))
         } else {
@@ -745,7 +750,7 @@ class MainActivity : Activity() {
     private fun applyMatteSurfaceTo(glass: LiquidGlassView) {
         val d = resources.displayMetrics.density
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT &&
-            (glass === glassNavRail || glass === glassSearchBubble || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
+            (glass === glassNavRail || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
         val isPanel = glass === glassSettingsSidebar || glass === glassSettingsDetail ||
             glass === glassEditorDock || glass === glassLockMedia
         val surfaceColor = when {
@@ -756,12 +761,15 @@ class MainActivity : Activity() {
         }
         val radius = when {
             glass in pinGlassViews && glass !== glassPinDisplay && glass !== glassSwitchChallenge -> 999f * d
-            glass === glassNavRail || glass === glassSearchBubble || glass === glassLockPerf || glass === glassProximityBadge ||
+            glass === glassNavRail || glass === glassLockPerf || glass === glassProximityBadge ||
                 glass === glassLockActions || glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
             else -> 14f * d
         }
         glass.enableDynamicBackground = false
-        glass.backdropSource = null
+        // NEVER set backdropSource = null — QWEA0 LiquidGlassView falls back to its own parent
+        // tree when null, triggering a RenderNode cycle SIGSEGV!
+        glass.backdropSource = matteDummyBackdrop
+        glass.downsampleScale = 8
         glass.enableSensorHighlight = false
         glass.refractionHeight = 0f
         glass.bevelWidth = 0f
@@ -769,6 +777,72 @@ class MainActivity : Activity() {
         glass.setGlassTint(surfaceColor, 1f)
         glass.background = RecsUi.rounded(surfaceColor, radius)
         glass.invalidate()
+    }
+
+    private fun applySearchBubbleStyle(isLight: Boolean, matte: Boolean, focused: Boolean) {
+        val d = resources.displayMetrics.density
+        val bgColor: Int
+        val strokeColor: Int
+        val strokePx: Int
+        val iconColor: Int
+
+        when {
+            matte && isLight && focused -> {
+                bgColor = Color.rgb(13, 148, 136)
+                strokeColor = Color.rgb(13, 148, 136)
+                strokePx = 0
+                iconColor = Color.WHITE
+            }
+            matte && isLight -> {
+                bgColor = Color.WHITE
+                strokeColor = Color.rgb(203, 213, 225)
+                strokePx = (1.2f * d).toInt().coerceAtLeast(1)
+                iconColor = Color.rgb(15, 23, 42)
+            }
+            matte && focused -> {
+                bgColor = Color.rgb(142, 225, 198)
+                strokeColor = Color.rgb(142, 225, 198)
+                strokePx = 0
+                iconColor = Color.rgb(8, 17, 14)
+            }
+            matte -> {
+                bgColor = Color.rgb(35, 41, 54)
+                strokeColor = Color.argb(60, 255, 255, 255)
+                strokePx = (1f * d).toInt().coerceAtLeast(1)
+                iconColor = Color.WHITE
+            }
+            isLight && focused -> {
+                bgColor = Color.argb(248, 255, 255, 255)
+                strokeColor = Color.rgb(13, 148, 136)
+                strokePx = (2f * d).toInt().coerceAtLeast(2)
+                iconColor = Color.rgb(13, 148, 136)
+            }
+            isLight -> {
+                bgColor = Color.argb(230, 255, 255, 255)
+                strokeColor = Color.rgb(203, 213, 225)
+                strokePx = (1.3f * d).toInt().coerceAtLeast(1)
+                iconColor = Color.rgb(15, 23, 42)
+            }
+            focused -> {
+                bgColor = Color.argb(190, 51, 65, 85)
+                strokeColor = Color.rgb(142, 225, 198)
+                strokePx = (2f * d).toInt().coerceAtLeast(2)
+                iconColor = Color.rgb(142, 225, 198)
+            }
+            else -> {
+                bgColor = Color.argb(145, 30, 41, 59)
+                strokeColor = Color.argb(135, 255, 255, 255)
+                strokePx = (1.3f * d).toInt().coerceAtLeast(1)
+                iconColor = Color.WHITE
+            }
+        }
+
+        btnSearchBubble.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bgColor)
+            if (strokePx > 0) setStroke(strokePx, strokeColor)
+        }
+        imgSearchBubbleIcon.setColorFilter(iconColor)
     }
 
     private fun applyInterfaceStyle() {
@@ -790,7 +864,7 @@ class MainActivity : Activity() {
                 12f * resources.displayMetrics.density
             )
             (listOf(
-                glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
+                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
                 glassLockPerf, glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
@@ -889,7 +963,7 @@ class MainActivity : Activity() {
         val mutedColor = if (isLight) Color.rgb(71, 85, 105) else Color.rgb(148, 163, 184)
         val accentColor = if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198)
 
-        imgSearchBubbleIcon.setColorFilter(textColor)
+        applySearchBubbleStyle(isLight, matte, btnSearchBubble.isFocused)
         imgExpandedSearchIcon.setColorFilter(textColor)
         expandedSearchBar.background = RecsUi.rounded(
             if (isLight) Color.WHITE else if (matte) Color.rgb(35, 41, 54) else Color.argb(230, 22, 28, 40),
@@ -964,7 +1038,7 @@ class MainActivity : Activity() {
         txtSettingsSubtitle.setShadowLayer(6f, 0f, 1.5f, shadowColor)
 
         val limits = engine.debugLimits.value
-        (listOf(glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
+        (listOf(glassNavRail, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
             applyBendParamsTo(it, limits)
         }
         applyOverlayThemes(isLight, isCleanMatte())
@@ -1135,7 +1209,7 @@ class MainActivity : Activity() {
 
     private fun applyDebugLimits(limits: DebugLimitsConfig) {
         val allGlass = listOf(
-            glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
+            glassNavRail, glassSettingsSidebar, glassSettingsDetail,
             glassLockPerf, glassProximityBadge, glassLockMedia,
             glassLockActions, glassEditorDock
         ) + dynamicHomeGlassCards
@@ -1162,7 +1236,6 @@ class MainActivity : Activity() {
 
     private fun setupLiquidGlass() {
         configureLiveGlass(glassNavRail, homeBackdropLayer, pressScale = 1.02f, dynamic = false)
-        configureLiveGlass(glassSearchBubble, homeBackdropLayer, pressScale = 1.08f, dynamic = false)
         configureLiveGlass(glassSettingsSidebar, homeBackdropLayer, pressScale = 1.01f, dynamic = false)
         configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f, dynamic = false)
         glassSettingsDetail.enablePressEffect = false
@@ -1194,7 +1267,7 @@ class MainActivity : Activity() {
         }
         if (isCleanMatte()) {
             (listOf(
-                glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
+                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
                 glassLockPerf, glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
@@ -1229,6 +1302,8 @@ class MainActivity : Activity() {
             animatedLockWallpaper.setActive(true)
             engine.proximity.startMonitoring()
             stopHomeBackdropDrift()
+        } else if (stage == LockStage.PIN_PAD) {
+            engine.lockScreen.refreshLockout()
         } else if (stage == LockStage.UNLOCKED && currentTab == HomeTab.HOME) {
             startHomeBackdropDrift()
         }
@@ -1254,6 +1329,7 @@ class MainActivity : Activity() {
         perfMonitor.stop()
         engine.pauseIdleTimer()
         idleScreensaverJob?.cancel()
+        lockoutCountdownJob?.cancel()
         screensaverView.stop()
         liquidDropHud.cancelAndHide()
         if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
@@ -3621,6 +3697,7 @@ class MainActivity : Activity() {
 
         when (lockState.stage) {
             LockStage.CLOCK -> {
+                lockoutCountdownJob?.cancel()
                 stopHomeBackdropDrift()
                 engine.loadActiveWallpaper(forceReload = false)
                 engine.lockMedia.refresh()
@@ -3654,7 +3731,7 @@ class MainActivity : Activity() {
                 val isDots = lockState.activeChallengeMode == UnlockMode.DOTS
                 pinKeypadContainer.visibility = if (isDots) View.GONE else View.VISIBLE
                 patternDotsContainer.visibility = if (isDots) View.VISIBLE else View.GONE
-                btnSwitchUnlockChallenge.text = if (isDots) "Use PIN Fallback" else "Switch to Pattern Dots"
+                btnSwitchUnlockChallenge.text = if (isDots) strings.usePinFallback else strings.switchToDots
 
                 if (isDots) {
                     val count = patternDotsView.getSelectedDots().size
@@ -3666,10 +3743,37 @@ class MainActivity : Activity() {
                         for (i in 0 until total) append(if (i < entered.length) entered[i] else '•')
                     }
                 }
-                val err = lockState.errorMessage
-                txtPinHint.text = err.orEmpty()
-                txtPinHint.visibility = if (err != null) View.VISIBLE else View.GONE
-                txtPinHint.setTextColor(Color.rgb(252, 165, 165))
+                if (lockState.isLockedOut) {
+                    pinKeypadContainer.alpha = 0.38f
+                    patternDotsContainer.alpha = 0.38f
+                    txtPinHint.text = String.format(
+                        strings.lockTooManyAttemptsFmt,
+                        LockoutPolicy.formatCountdown(lockState.lockoutRemainingSeconds)
+                    )
+                    txtPinHint.setTextColor(Color.rgb(252, 211, 77))
+                    txtPinHint.visibility = View.VISIBLE
+                    startLockoutCountdownLoop()
+                } else {
+                    lockoutCountdownJob?.cancel()
+                    pinKeypadContainer.alpha = 1f
+                    patternDotsContainer.alpha = 1f
+                    val err = lockState.errorMessage
+                    if (err != null) {
+                        val left = LockoutPolicy.attemptsRemainingBeforeLockout(lockState.failedAttempts)
+                        val base = if (err.startsWith("Wrong PIN")) strings.lockWrongPin else err
+                        val suffix = when {
+                            lockState.failedAttempts >= 3 && left == 1 -> " · ${strings.lockAttemptLeftOne}"
+                            lockState.failedAttempts >= 3 && left > 1 -> " · ${String.format(strings.lockAttemptsLeftFmt, left)}"
+                            else -> ""
+                        }
+                        txtPinHint.text = "$base$suffix"
+                        txtPinHint.visibility = View.VISIBLE
+                    } else {
+                        txtPinHint.text = ""
+                        txtPinHint.visibility = View.GONE
+                    }
+                    txtPinHint.setTextColor(Color.rgb(252, 165, 165))
+                }
 
                 if (prev == LockStage.CLOCK || prev == null) {
                     ScreenTransitionAnimator.animateClockToUnlock(
@@ -3686,6 +3790,7 @@ class MainActivity : Activity() {
             }
 
             LockStage.UNLOCKED -> {
+                lockoutCountdownJob?.cancel()
                 if (prev == LockStage.CLOCK || prev == LockStage.PIN_PAD) {
                     soundEngine.playUnlock()
                 }
@@ -3745,6 +3850,7 @@ class MainActivity : Activity() {
         ratingDialog?.dismiss()
         searchJob?.cancel()
         idleScreensaverJob?.cancel()
+        lockoutCountdownJob?.cancel()
         screensaverView.stop()
         liquidDropHud.cancelAndHide()
         if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
@@ -3785,14 +3891,23 @@ class MainActivity : Activity() {
     // =========================================================================
 
     private fun wireV2Overlays() {
-        glassSearchBubble.setOnClickListener {
+        applySearchBubbleStyle(
+            isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT,
+            matte = isCleanMatte(),
+            focused = false
+        )
+        btnSearchBubble.setOnClickListener {
             soundEngine.playClick()
             showSearchOverlay()
         }
-        glassSearchBubble.setOnFocusChangeListener { v, focused ->
+        btnSearchBubble.setOnFocusChangeListener { v, focused ->
             if (focused) soundEngine.playFocus()
-            FluidViewPhysics.springScale(v, if (focused) 1.09f else 1.0f)
-            glassSearchBubble.invalidate()
+            applySearchBubbleStyle(
+                isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT,
+                matte = isCleanMatte(),
+                focused = focused
+            )
+            FluidViewPhysics.springScale(v, if (focused) 1.12f else 1.0f)
         }
 
         screensaverView.onDismissRequest = {
@@ -4012,7 +4127,7 @@ class MainActivity : Activity() {
         homeHeaderRow.animate().alpha(1f).setDuration(180).start()
         searchOverlay.animate().alpha(0f).setDuration(160).withEndAction {
             searchOverlay.visibility = View.GONE
-            glassSearchBubble.requestFocus()
+            btnSearchBubble.requestFocus()
         }.start()
     }
 
@@ -4485,6 +4600,17 @@ class MainActivity : Activity() {
                 }
             }
             ExplorerEntryKind.FILE -> showToast("${entry.name} (${StorageFormat.formatBytes(entry.sizeBytes)})")
+        }
+    }
+
+    private fun startLockoutCountdownLoop() {
+        if (lockoutCountdownJob?.isActive == true) return
+        lockoutCountdownJob = uiScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                val rem = engine.lockScreen.refreshLockout()
+                if (rem <= 0) break
+            }
         }
     }
 
