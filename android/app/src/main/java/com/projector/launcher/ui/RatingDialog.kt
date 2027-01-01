@@ -15,7 +15,10 @@ import android.view.Window
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.projector.launcher.core.AppThemeMode
+import com.projector.launcher.core.DisplayPrefsStore
 import com.projector.launcher.core.color.ColorManager
+import com.projector.launcher.core.i18n.AppStrings
 import com.projector.launcher.core.recs.Recommendation
 import com.projector.launcher.core.recs.RecommendationEngine
 import com.projector.launcher.core.recs.Title
@@ -44,37 +47,50 @@ class RatingDialog(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        window?.setBackgroundDrawable(ColorDrawable(Color.argb(250, 8, 11, 17)))
+        val prefs = DisplayPrefsStore(activity).load()
+        val pal = RecsUi.palette(prefs.themeMode)
+        val s = AppStrings.of(prefs.language)
+        val isLight = prefs.themeMode == AppThemeMode.LIGHT
+        window?.setBackgroundDrawable(
+            ColorDrawable(if (isLight) Color.argb(248, 243, 245, 249) else Color.argb(250, 8, 11, 17))
+        )
         val d = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
         val poster = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = RecsUi.rounded(Color.rgb(35, 41, 54), 12 * d)
+            background = RecsUi.rounded(pal.surface, 12 * d)
             clipToOutline = true
         }
         scope.launch { PosterLoader.load(title.poster)?.let(poster::setImageBitmap) }
 
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val kind = if (title.isSeries) "Series" else "Movie"
-        if (askedAfterWatching) column.addView(RecsUi.text(context, "How was it?", 15f, RecsUi.ACCENT, bold = true))
-        column.addView(RecsUi.text(context, title.name, 27f, Color.WHITE, bold = true).apply { maxLines = 2 })
+        val kind = if (title.isSeries) {
+            if (s.language.code == "fr") "Série" else "Series"
+        } else {
+            if (s.language.code == "fr") "Film" else "Movie"
+        }
+        if (askedAfterWatching) column.addView(RecsUi.text(context, s.recsHowWasIt, 15f, pal.accent, bold = true))
+        column.addView(RecsUi.text(context, title.name, 27f, pal.text, bold = true).apply { maxLines = 2 })
         column.addView(
             RecsUi.text(
                 context,
                 (listOfNotNull(kind, title.year?.toString()) + title.genres.take(3)).joinToString(" · "),
-                13f, RecsUi.MUTED
+                13f, pal.muted
             )
         )
         recommendation?.let { r ->
-            val why = if (r.reasons.isEmpty()) "" else "  Because you like ${r.reasons.joinToString(" and ")}"
+            val whyPrefix = if (s.language.code == "fr") "Parce que vous aimez" else "Because you like"
+            val andWord = if (s.language.code == "fr") " et " else " and "
+            val why = if (r.reasons.isEmpty()) "" else "  $whyPrefix ${r.reasons.joinToString(andWord)}"
             column.addView(
-                RecsUi.text(context, "${r.percent}% match.$why", 15f, RecsUi.ACCENT, bold = true).apply { setPadding(0, dp(10), 0, 0) }
+                RecsUi.text(context, "${r.percent}% ${s.recsMatchPct}.$why", 15f, pal.accent, bold = true).apply { setPadding(0, dp(10), 0, 0) }
             )
         }
         seenPercent?.let {
+            val txt = if (s.language.code == "fr") "$it% de chance que vous l'ayez vu" else "$it% chance you've seen this"
             column.addView(
-                RecsUi.text(context, "$it% chance you've seen this", 15f, RecsUi.ACCENT, bold = true).apply { setPadding(0, dp(10), 0, 0) }
+                RecsUi.text(context, txt, 15f, pal.accent, bold = true).apply { setPadding(0, dp(10), 0, 0) }
             )
         }
         if (!askedAfterWatching) {
@@ -83,16 +99,16 @@ class RatingDialog(
                 column.addView(
                     RecsUi.text(
                         context,
-                        "Similar to what you watched: ${similarWatched.joinToString(", ") { it.title.name }}",
+                        "${s.recsSimilarToWatched} ${similarWatched.joinToString(", ") { it.title.name }}",
                         12.5f,
-                        Color.rgb(220, 232, 238),
+                        pal.text,
                         bold = true
                     ).apply { setPadding(0, dp(6), 0, 0) }
                 )
             }
         }
         if (!askedAfterWatching && title.description.isNotBlank()) {
-            column.addView(RecsUi.text(context, title.description, 13f, RecsUi.MUTED).apply {
+            column.addView(RecsUi.text(context, title.description, 13f, pal.muted).apply {
                 maxLines = 4
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(10), 0, 0)
@@ -102,20 +118,21 @@ class RatingDialog(
         val service = engine.installedServices().keys.firstOrNull { it.code in title.services }
         var first: TextView? = null
         if (recommendation != null && service != null) {
-            first = RecsUi.button(context, "Watch on ${service.label}", primary = true) {
+            first = RecsUi.button(context, "${s.recsWatchOn} ${service.label}", primary = true) {
                 dismiss()
                 if (!engine.open(title)) RecsUi.toast(activity, "Could not open ${service.label}")
             }
             column.addView(first, RecsUi.wrap(top = dp(16)))
         }
         if (!askedAfterWatching) {
-            column.addView(RecsUi.text(context, "Seen it? Rate it to sharpen your matches.", 12f, RecsUi.MUTED)
+            column.addView(RecsUi.text(context, s.recsSeenItPrompt, 12f, pal.muted)
                 .apply { setPadding(0, dp(16), 0, 0) })
         }
 
         val rates = LinearLayout(context)
         Verdict.entries.filter { it != Verdict.NOT_INTERESTED }.forEach { v ->
-            val b = RecsUi.button(context, v.label) {
+            val vLabel = AppStrings.verdictLabel(v.name, v.label, prefs.language)
+            val b = RecsUi.button(context, vLabel) {
                 engine.update { it.rate(title, v, System.currentTimeMillis()) }
                 dismiss()
             }
@@ -126,30 +143,31 @@ class RatingDialog(
 
         val others = LinearLayout(context)
         if (askedAfterWatching) {
-            others.addView(RecsUi.button(context, "Not finished yet") { later() }, RecsUi.wrap(end = dp(8)))
-            others.addView(RecsUi.button(context, "Didn't watch it") {
+            others.addView(RecsUi.button(context, s.recsNotFinished) { later() }, RecsUi.wrap(end = dp(8)))
+            others.addView(RecsUi.button(context, s.recsDidntWatch) {
                 engine.update { it.deny(title.id) }
                 dismiss()
             })
         } else {
             if (seenPercent != null) {
-                others.addView(RecsUi.button(context, "Haven't seen it") {
+                others.addView(RecsUi.button(context, s.recsHaventSeen) {
                     engine.update { it.deny(title.id) }
                     dismiss()
                 }, RecsUi.wrap(end = dp(8)))
             }
-            others.addView(RecsUi.button(context, Verdict.NOT_INTERESTED.label) {
+            val notIntLabel = AppStrings.verdictLabel(Verdict.NOT_INTERESTED.name, Verdict.NOT_INTERESTED.label, prefs.language)
+            others.addView(RecsUi.button(context, notIntLabel) {
                 engine.update { it.rate(title, Verdict.NOT_INTERESTED, System.currentTimeMillis()) }
                 dismiss()
             }, RecsUi.wrap(end = dp(8)))
             if (engine.log.value.isRated(title.id)) {
-                others.addView(RecsUi.button(context, "Remove rating") {
+                others.addView(RecsUi.button(context, s.recsRemoveRating) {
                     engine.update { it.removeRating(title.id) }
                     dismiss()
                 }, RecsUi.wrap(end = dp(8)))
             }
         }
-        others.addView(RecsUi.button(context, "← Back") {
+        others.addView(RecsUi.button(context, "← ${s.back}") {
             if (askedAfterWatching) later() else dismiss()
         })
         column.addView(others, RecsUi.wrap(top = dp(8)))
@@ -173,11 +191,49 @@ class RatingDialog(
     }
 }
 
-/** Shared look of the recommendation screens. */
+/** Shared look of the recommendation screens, automatically adapting to Dark / Light theme. */
+data class RecsPalette(
+    val bg: Int,
+    val panel: Int,
+    val surface: Int,
+    val surfaceFocus: Int,
+    val text: Int,
+    val muted: Int,
+    val accent: Int,
+    val onAccent: Int
+)
+
 internal object RecsUi {
     val ACCENT = Color.rgb(142, 225, 198)
     val MUTED = Color.rgb(184, 192, 208)
     private val SURFACE = Color.rgb(35, 41, 54)
+
+    fun palette(mode: AppThemeMode): RecsPalette = if (mode == AppThemeMode.LIGHT) {
+        RecsPalette(
+            bg = Color.rgb(243, 245, 249),
+            panel = Color.WHITE,
+            surface = Color.rgb(226, 232, 240),
+            surfaceFocus = Color.rgb(203, 235, 224),
+            text = Color.rgb(15, 23, 42),
+            muted = Color.rgb(71, 85, 105),
+            accent = Color.rgb(13, 148, 136),
+            onAccent = Color.WHITE
+        )
+    } else {
+        RecsPalette(
+            bg = Color.rgb(13, 16, 22),
+            panel = Color.rgb(24, 30, 40),
+            surface = SURFACE,
+            surfaceFocus = Color.rgb(46, 58, 72),
+            text = Color.WHITE,
+            muted = MUTED,
+            accent = ACCENT,
+            onAccent = Color.rgb(8, 17, 14)
+        )
+    }
+
+    fun palette(context: android.content.Context): RecsPalette =
+        palette(DisplayPrefsStore(context).load().themeMode)
 
     fun rounded(color: Int, radius: Float) = GradientDrawable().apply {
         setColor(color)
@@ -191,25 +247,27 @@ internal object RecsUi {
         if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
 
-    fun button(c: android.content.Context, label: String, primary: Boolean = false, onClick: () -> Unit) =
-        text(c, label, 13f, Color.WHITE, bold = true).apply {
+    fun button(c: android.content.Context, label: String, primary: Boolean = false, onClick: () -> Unit): TextView {
+        val p = palette(c)
+        return text(c, label, 13f, p.text, bold = true).apply {
             val d = resources.displayMetrics.density
             val radius = 12 * d
             setTextColor(
                 android.content.res.ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                    intArrayOf(Color.rgb(8, 17, 14), if (primary) ACCENT else Color.WHITE)
+                    intArrayOf(p.onAccent, if (primary) p.accent else p.text)
                 )
             )
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), rounded(ACCENT, radius))
-                addState(intArrayOf(), rounded(SURFACE, radius))
+                addState(intArrayOf(android.R.attr.state_focused), rounded(p.accent, radius))
+                addState(intArrayOf(), rounded(p.surface, radius))
             }
             setPadding((16 * d).toInt(), (11 * d).toInt(), (16 * d).toInt(), (11 * d).toInt())
             isFocusable = true
             isClickable = true
             setOnClickListener { onClick() }
         }
+    }
 
     fun focusable(normal: Int, focused: Int, radius: Float) = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), rounded(focused, radius))

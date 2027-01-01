@@ -19,7 +19,10 @@ import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.projector.launcher.core.DisplayPrefsStore
 import com.projector.launcher.core.color.ColorManager
+import com.projector.launcher.core.i18n.AppStrings
+import com.projector.launcher.core.i18n.PicStrings
 import com.projector.launcher.core.recs.Recommendation
 import com.projector.launcher.core.recs.RecommendationEngine
 import com.projector.launcher.core.recs.SeenGuess
@@ -55,6 +58,8 @@ class RecommendationsActivity : Activity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: RecommendationEngine
+    private lateinit var strings: PicStrings
+    private lateinit var pal: RecsPalette
     private lateinit var heading: TextView
     private lateinit var status: TextView
     private lateinit var search: EditText
@@ -71,6 +76,9 @@ class RecommendationsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = DisplayPrefsStore(this).load()
+        strings = AppStrings.of(prefs.language)
+        pal = RecsUi.palette(prefs.themeMode)
         engine = RecommendationEngine.get(this)
         val root = buildLayout()
         setContentView(root)
@@ -82,12 +90,12 @@ class RecommendationsActivity : Activity() {
     private fun buildLayout(): View {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
-        heading = RecsUi.text(this, "", 24f, Color.WHITE, bold = true)
-        status = RecsUi.text(this, "", 12.5f, RecsUi.MUTED)
+        heading = RecsUi.text(this, "", 24f, pal.text, bold = true)
+        status = RecsUi.text(this, "", 12.5f, pal.muted)
         search = EditText(this).apply {
-            hint = "Movie or series you watched"
-            setHintTextColor(RecsUi.MUTED)
-            setTextColor(Color.WHITE)
+            hint = strings.recsSearchHint
+            setHintTextColor(pal.muted)
+            setTextColor(pal.text)
             textSize = 15f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -98,11 +106,11 @@ class RecommendationsActivity : Activity() {
                 true
             }
         }
-        val back = RecsUi.button(this, "← Back") { handleBack() }
-        btnForYou = RecsUi.button(this, "For you", primary = true) { show(Mode.FOR_YOU) }
-        btnLogWatched = RecsUi.button(this, "Log something you watched") { show(Mode.SEARCH) }
-        btnYourRatings = RecsUi.button(this, "Your ratings") { show(Mode.RATED) }
-        val connect = RecsUi.button(this, "Connect apps") {
+        val back = RecsUi.button(this, "← ${strings.back}") { handleBack() }
+        btnForYou = RecsUi.button(this, strings.recsForYou, primary = true) { show(Mode.FOR_YOU) }
+        btnLogWatched = RecsUi.button(this, strings.recsLogWatched) { show(Mode.SEARCH) }
+        btnYourRatings = RecsUi.button(this, strings.recsYourRatings) { show(Mode.RATED) }
+        val connect = RecsUi.button(this, strings.recsConnectApps) {
             setResult(RESULT_OPEN_SETTINGS)
             finish()
         }
@@ -126,7 +134,7 @@ class RecommendationsActivity : Activity() {
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 16, 22))
+            setBackgroundColor(pal.bg)
             setPadding(dp(40), dp(24), dp(40), 0)
             addView(heading)
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
@@ -164,12 +172,12 @@ class RecommendationsActivity : Activity() {
             btn.setTextColor(
                 android.content.res.ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                    intArrayOf(Color.rgb(8, 17, 14), if (active) RecsUi.ACCENT else Color.WHITE)
+                    intArrayOf(pal.onAccent, if (active) pal.accent else pal.text)
                 )
             )
             btn.background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), RecsUi.rounded(RecsUi.ACCENT, radius))
-                addState(intArrayOf(), RecsUi.rounded(if (active) Color.rgb(42, 58, 62) else Color.rgb(35, 41, 54), radius))
+                addState(intArrayOf(android.R.attr.state_focused), RecsUi.rounded(pal.accent, radius))
+                addState(intArrayOf(), RecsUi.rounded(if (active) pal.surfaceFocus else pal.surface, radius))
             }
         }
         style(btnForYou, mode == Mode.FOR_YOU)
@@ -195,34 +203,38 @@ class RecommendationsActivity : Activity() {
         val log = engine.log.value
         when (mode) {
             Mode.FOR_YOU -> {
-                heading.text = "Recommended for you"
+                heading.text = strings.recsHeading
                 val count = log.ratings.count { it.verdict != Verdict.NOT_INTERESTED }
                 val apps = engine.installedServices().keys.joinToString { it.label }.ifEmpty { "popular services" }
                 val stage = if (count < PERSONAL_AFTER) {
-                    "Rate ${PERSONAL_AFTER - count} more you've seen for personal matches."
+                    String.format(strings.recsRateMore, PERSONAL_AFTER - count)
                 } else {
-                    "Based on your $count ratings."
+                    String.format(strings.recsBasedOn, count)
                 }
-                if (adapter.itemCount == 0) status.text = "Finding titles on $apps…"
+                if (adapter.itemCount == 0) status.text = String.format(strings.recsLoading, apps)
                 loading = uiScope.launch {
                     val feed = engine.feed()
                     adapter.submit(forYou(log, feed.seen, feed.matches))
-                    status.text = if (feed.matches.isEmpty()) "No titles could be loaded. Check the internet connection." else "From $apps. $stage"
+                    status.text = if (feed.matches.isEmpty()) "No titles could be loaded. Check the internet connection." else "$apps · $stage"
                     syncHistories()
                 }
             }
             Mode.SEARCH -> {
-                heading.text = "Log something you watched"
-                status.text = "Search, then choose the title to rate it."
+                heading.text = strings.recsLogWatched
+                status.text = strings.recsSearchPrompt
                 adapter.submit(results.map { t ->
-                    val verdict = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
-                    Card(t, verdict?.label ?: "Rate", kindOf(t))
+                    val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
+                    val badgeText = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
+                        ?: if (strings.language.code == "fr") "Noter" else "Rate"
+                    Card(t, badgeText, kindOf(t))
                 })
             }
             Mode.RATED -> {
-                heading.text = "Your ratings"
-                status.text = if (log.ratings.isEmpty()) "Nothing rated yet." else "Choose a title to change its rating."
-                val rated = log.ratings.asReversed().map { Card(it.title, it.verdict.label, kindOf(it.title)) }
+                heading.text = strings.recsYourRatings
+                status.text = if (log.ratings.isEmpty()) strings.recsNothingRated else strings.recsSearchPrompt
+                val rated = log.ratings.asReversed().map {
+                    Card(it.title, AppStrings.verdictLabel(it.verdict.name, it.verdict.label, strings.language), kindOf(it.title))
+                }
                 adapter.submit(rated.ifEmpty { listOf(Guide) })
             }
         }
@@ -264,8 +276,8 @@ class RecommendationsActivity : Activity() {
             }
 
         if (seenCards.isNotEmpty()) {
-            val baseTitle = if (seen.any { it.fromEvidence }) "Probably watched. How were they?" else "Have you watched?"
-            val scrollHint = if (seenCards.size > 4) "  ·  Scroll →" else ""
+            val baseTitle = if (seen.any { it.fromEvidence }) strings.recsProbablyWatched else strings.recsHaveYouWatched
+            val scrollHint = if (seenCards.size > 4) "  ·  ${strings.recsScrollHint}" else ""
             add(Header("$baseTitle$scrollHint"))
             add(Shelf("seen", seenCards))
         }
@@ -273,24 +285,28 @@ class RecommendationsActivity : Activity() {
         // "Because you liked <Title>" horizontal peeking shelves
         val likedShelves = RecsSimilarityHelper.buildBecauseYouLikedShelves(log.ratings, matches)
         likedShelves.forEach { shelf ->
-            val scrollHint = if (shelf.items.size > 4) "  ·  Scroll →" else ""
-            add(Header("Because you liked ${shelf.anchor.title.name}$scrollHint"))
+            val scrollHint = if (shelf.items.size > 4) "  ·  ${strings.recsScrollHint}" else ""
+            add(Header("${strings.recsBecauseYouLiked} ${shelf.anchor.title.name}$scrollHint"))
             add(
                 Shelf(
                     id = "liked_${shelf.anchor.title.id}",
                     cards = shelf.items.map { rec ->
-                        Card(rec.title, "${rec.percent}% match", noteFor(rec.title), rec)
+                        Card(rec.title, "${rec.percent}% ${strings.recsMatchPct}", noteFor(rec.title), rec)
                     }
                 )
             )
         }
 
         if (matches.isNotEmpty()) {
-            add(Header("Best matches"))
+            add(Header(strings.recsBestMatches))
             matches.forEach { rec ->
                 val similar = RecsSimilarityHelper.findSimilarWatched(rec.title, log.ratings, max = 2)
-                val reasonNote = RecsSimilarityHelper.cardReasonNote(rec, similar, noteFor(rec.title))
-                add(Card(rec.title, "${rec.percent}% match", reasonNote, rec))
+                val reasonNote = if (similar.isNotEmpty()) {
+                    "${strings.recsBecauseYouLiked} ${similar.first().title.name}"
+                } else {
+                    RecsSimilarityHelper.cardReasonNote(rec, emptyList(), noteFor(rec.title))
+                }
+                add(Card(rec.title, "${rec.percent}% ${strings.recsMatchPct}", reasonNote, rec))
             }
         }
     }
@@ -394,7 +410,7 @@ class RecommendationsActivity : Activity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder = when (viewType) {
             0 -> CardHolder(LinearLayout(parent.context))
-            1 -> HeaderHolder(RecsUi.text(parent.context, "", 17f, Color.WHITE, bold = true))
+            1 -> HeaderHolder(RecsUi.text(parent.context, "", 17f, pal.text, bold = true))
             3 -> ShelfHolder(RecyclerView(parent.context))
             else -> object : RecyclerView.ViewHolder(buildGuide()) {}
         }
@@ -513,12 +529,12 @@ class RecommendationsActivity : Activity() {
         private val d = resources.displayMetrics.density
         private val poster = ImageView(box.context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = RecsUi.rounded(Color.rgb(35, 41, 54), 10 * d)
+            background = RecsUi.rounded(pal.surface, 10 * d)
             clipToOutline = true
         }
-        private val badge = RecsUi.text(box.context, "", 13.5f, RecsUi.ACCENT, bold = true)
-        private val name = oneLine(13f, Color.WHITE)
-        private val note = oneLine(11f, RecsUi.MUTED)
+        private val badge = RecsUi.text(box.context, "", 13.5f, pal.accent, bold = true)
+        private val name = oneLine(13f, pal.text)
+        private val note = oneLine(11f, pal.muted)
         private var job: Job? = null
 
         init {
@@ -536,7 +552,7 @@ class RecommendationsActivity : Activity() {
             box.addView(name)
             box.addView(note)
             box.setOnFocusChangeListener { v, focused ->
-                v.background = if (focused) RecsUi.rounded(Color.rgb(46, 58, 72), 14 * d) else null
+                v.background = if (focused) RecsUi.rounded(pal.surfaceFocus, 14 * d) else null
                 FluidViewPhysics.springScale(v, if (focused) 1.04f else 1f)
             }
         }

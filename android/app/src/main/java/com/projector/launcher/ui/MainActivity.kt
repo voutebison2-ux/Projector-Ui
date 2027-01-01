@@ -28,6 +28,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -49,6 +50,7 @@ import com.projector.launcher.R
 import com.projector.launcher.core.AppCategory
 import com.projector.launcher.core.AppEntry
 import com.projector.launcher.core.AppIconStyle
+import com.projector.launcher.core.AppLanguage
 import com.projector.launcher.core.AppThemeMode
 import com.projector.launcher.core.AppVisual
 import com.projector.launcher.core.BtDeviceItem
@@ -71,6 +73,8 @@ import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.color.ColorMath
 import com.projector.launcher.core.color.ColorService
 import com.projector.launcher.core.color.RoomMode
+import com.projector.launcher.core.i18n.AppStrings
+import com.projector.launcher.core.i18n.PicStrings
 import com.projector.launcher.core.recs.RecommendationEngine
 import com.projector.launcher.core.recs.StreamingService
 import com.projector.launcher.core.depth.DepthLayerCompositor
@@ -164,20 +168,33 @@ class MainActivity : Activity() {
     private lateinit var screensaverView: ScreensaverView
     private lateinit var txtHomeWeather: TextView
     private lateinit var txtLockWeather: TextView
-    private lateinit var btnOpenSearch: TextView
+    private lateinit var homeHeaderRow: View
+    private lateinit var glassSearchBubble: LiquidGlassView
+    private lateinit var imgSearchBubbleIcon: ImageView
+    private lateinit var expandedSearchBar: View
+    private lateinit var imgExpandedSearchIcon: ImageView
+    private lateinit var btnCloseSearch: TextView
 
     // v2 Overlays: Universal Search, Storage Manager, Gallery, Phone Web Remote
     private lateinit var searchOverlay: View
     private lateinit var etUniversalSearch: EditText
+    private lateinit var txtSearchEmptyCenter: TextView
+    private lateinit var searchResultsScroll: View
     private lateinit var txtSearchStatus: TextView
+    private lateinit var txtSearchAppsHeader: TextView
+    private lateinit var txtSearchShowsHeader: TextView
     private lateinit var searchAppsContainer: LinearLayout
     private lateinit var searchShowsContainer: LinearLayout
     private lateinit var storageOverlay: View
+    private lateinit var storageCard: View
+    private lateinit var txtStorageTitle: TextView
+    private lateinit var txtStorageAppsHeader: TextView
     private lateinit var txtStorageSummary: TextView
     private lateinit var pbStorageUsage: ProgressBar
     private lateinit var txtCacheBreakdown: TextView
     private lateinit var storageAppsList: LinearLayout
     private lateinit var galleryOverlay: View
+    private lateinit var txtGalleryTitle: TextView
     private lateinit var btnGalleryAll: TextView
     private lateinit var btnGalleryPhotos: TextView
     private lateinit var btnGalleryVideos: TextView
@@ -189,11 +206,15 @@ class MainActivity : Activity() {
     private lateinit var txtViewerTitle: TextView
     private lateinit var btnViewerPlayPause: TextView
     private lateinit var webRemoteOverlay: View
+    private lateinit var webRemoteCard: View
+    private lateinit var txtRemoteTitle: TextView
     private lateinit var imgRemoteQr: ImageView
     private lateinit var txtRemoteStatus: TextView
     private lateinit var txtRemoteUrl: TextView
     private lateinit var txtRemoteToken: TextView
-    private lateinit var btnToggleWebRemote: TextView
+    private lateinit var txtFilesTitle: TextView
+    private lateinit var txtIconEditorTitle: TextView
+    private var strings: PicStrings = AppStrings.english
     private lateinit var fileExplorerOverlay: View
     private lateinit var filesRootsRow: LinearLayout
     private lateinit var txtFilesPath: TextView
@@ -357,17 +378,20 @@ class MainActivity : Activity() {
         perfMonitor = RealtimePerfMonitor(this)
         soundEngine = LiquidSoundEngine(engine.displayPrefs.value.uiSoundsEnabled)
         weatherService = WeatherService(this)
+        strings = AppStrings.of(engine.displayPrefs.value.language)
         webRemoteServer = WebRemoteServer(
             onCommand = { action, value -> runOnUiThread { handleWebRemoteCommand(action, value) } },
             stateProvider = { buildWebRemoteStateJson() },
             onClientConnected = {
                 runOnUiThread {
                     if (!isDestroyed && webRemoteOverlay.visibility == View.VISIBLE) {
-                        refreshWebRemoteUi()
+                        showToast(strings.remoteConnectedToast)
+                        hideWebRemoteOverlay(keepConnectedServer = true)
                     }
                 }
             }
         )
+        webRemoteServer.isFrench = engine.displayPrefs.value.language == AppLanguage.FRENCH
         lastFastModeState = engine.preRenderCache.fastModeEnabled
 
         bindViews()
@@ -568,21 +592,34 @@ class MainActivity : Activity() {
         screensaverView = findViewById(R.id.screensaverView)
         txtHomeWeather = findViewById(R.id.txtHomeWeather)
         txtLockWeather = findViewById(R.id.txtLockWeather)
-        btnOpenSearch = findViewById(R.id.btnOpenSearch)
+        homeHeaderRow = findViewById(R.id.homeHeaderRow)
+        glassSearchBubble = findViewById(R.id.glassSearchBubble)
+        imgSearchBubbleIcon = findViewById(R.id.imgSearchBubbleIcon)
+        expandedSearchBar = findViewById(R.id.expandedSearchBar)
+        imgExpandedSearchIcon = findViewById(R.id.imgExpandedSearchIcon)
+        btnCloseSearch = findViewById(R.id.btnCloseSearch)
 
         searchOverlay = findViewById(R.id.searchOverlay)
         etUniversalSearch = findViewById(R.id.etUniversalSearch)
+        txtSearchEmptyCenter = findViewById(R.id.txtSearchEmptyCenter)
+        searchResultsScroll = findViewById(R.id.searchResultsScroll)
         txtSearchStatus = findViewById(R.id.txtSearchStatus)
+        txtSearchAppsHeader = findViewById(R.id.txtSearchAppsHeader)
+        txtSearchShowsHeader = findViewById(R.id.txtSearchShowsHeader)
         searchAppsContainer = findViewById(R.id.searchAppsContainer)
         searchShowsContainer = findViewById(R.id.searchShowsContainer)
 
         storageOverlay = findViewById(R.id.storageOverlay)
+        storageCard = findViewById(R.id.storageCard)
+        txtStorageTitle = findViewById(R.id.txtStorageTitle)
+        txtStorageAppsHeader = findViewById(R.id.txtStorageAppsHeader)
         txtStorageSummary = findViewById(R.id.txtStorageSummary)
         pbStorageUsage = findViewById(R.id.pbStorageUsage)
         txtCacheBreakdown = findViewById(R.id.txtCacheBreakdown)
         storageAppsList = findViewById(R.id.storageAppsList)
 
         galleryOverlay = findViewById(R.id.galleryOverlay)
+        txtGalleryTitle = findViewById(R.id.txtGalleryTitle)
         btnGalleryAll = findViewById(R.id.btnGalleryAll)
         btnGalleryPhotos = findViewById(R.id.btnGalleryPhotos)
         btnGalleryVideos = findViewById(R.id.btnGalleryVideos)
@@ -595,11 +632,14 @@ class MainActivity : Activity() {
         btnViewerPlayPause = findViewById(R.id.btnViewerPlayPause)
 
         webRemoteOverlay = findViewById(R.id.webRemoteOverlay)
+        webRemoteCard = findViewById(R.id.webRemoteCard)
+        txtRemoteTitle = findViewById(R.id.txtRemoteTitle)
         imgRemoteQr = findViewById(R.id.imgRemoteQr)
         txtRemoteStatus = findViewById(R.id.txtRemoteStatus)
         txtRemoteUrl = findViewById(R.id.txtRemoteUrl)
         txtRemoteToken = findViewById(R.id.txtRemoteToken)
-        btnToggleWebRemote = findViewById(R.id.btnToggleWebRemote)
+        txtFilesTitle = findViewById(R.id.txtFilesTitle)
+        txtIconEditorTitle = findViewById(R.id.txtIconEditorTitle)
 
         fileExplorerOverlay = findViewById(R.id.fileExplorerOverlay)
         filesRootsRow = findViewById(R.id.filesRootsRow)
@@ -693,7 +733,7 @@ class MainActivity : Activity() {
             0f
         }
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT &&
-            (glass === glassNavRail || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
+            (glass === glassNavRail || glass === glassSearchBubble || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
         if (isLight) {
             glass.setGlassTint(Color.rgb(245, 249, 255), (bend.tintStrength + 0.16f + extraContrast).coerceIn(0.45f, 0.78f))
         } else {
@@ -705,7 +745,7 @@ class MainActivity : Activity() {
     private fun applyMatteSurfaceTo(glass: LiquidGlassView) {
         val d = resources.displayMetrics.density
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT &&
-            (glass === glassNavRail || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
+            (glass === glassNavRail || glass === glassSearchBubble || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
         val isPanel = glass === glassSettingsSidebar || glass === glassSettingsDetail ||
             glass === glassEditorDock || glass === glassLockMedia
         val surfaceColor = when {
@@ -716,7 +756,7 @@ class MainActivity : Activity() {
         }
         val radius = when {
             glass in pinGlassViews && glass !== glassPinDisplay && glass !== glassSwitchChallenge -> 999f * d
-            glass === glassNavRail || glass === glassLockPerf || glass === glassProximityBadge ||
+            glass === glassNavRail || glass === glassSearchBubble || glass === glassLockPerf || glass === glassProximityBadge ||
                 glass === glassLockActions || glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
             else -> 14f * d
         }
@@ -735,6 +775,7 @@ class MainActivity : Activity() {
         val matte = isCleanMatte()
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
         liquidDropHud.cleanMatteMode = matte
+        liquidDropHud.lightTheme = isLight
 
         if (matte) {
             depthHomeBackdrop.visibility = View.GONE
@@ -744,17 +785,12 @@ class MainActivity : Activity() {
             rootFrame.setBackgroundColor(bg)
             homeContainer.setBackgroundColor(bg)
             topBrandBar.setBackgroundColor(if (isLight) Color.rgb(237, 241, 247) else Color.rgb(13, 16, 22))
-            btnOpenSearch.background = RecsUi.focusable(
-                if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
-                RecsUi.ACCENT,
-                12f * resources.displayMetrics.density
-            )
             txtHomeWeather.background = RecsUi.rounded(
                 if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
                 12f * resources.displayMetrics.density
             )
             (listOf(
-                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+                glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
                 glassLockPerf, glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
@@ -764,8 +800,7 @@ class MainActivity : Activity() {
             homeContainer.setBackgroundColor(Color.TRANSPARENT)
             rootFrame.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(13, 16, 22))
             topBrandBar.setBackgroundColor(if (isLight) Color.argb(188, 244, 247, 252) else Color.argb(88, 16, 20, 28))
-            btnOpenSearch.setBackgroundResource(R.drawable.settings_row_bg)
-            txtHomeWeather.setBackgroundResource(R.drawable.settings_row_bg)
+            txtHomeWeather.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
             setupLiquidGlass()
             dynamicHomeGlassCards.forEach {
                 it.backdropSource = homeBackdropLayer
@@ -779,11 +814,115 @@ class MainActivity : Activity() {
                 startHomeBackdropDrift()
             }
         }
+        applyOverlayThemes(isLight, matte)
         renderPerf(latestPerf)
+    }
+
+    private fun applyLanguage(lang: AppLanguage) {
+        strings = AppStrings.of(lang)
+        webRemoteServer.isFrench = lang == AppLanguage.FRENCH
+        screensaverView.wakeHintText = strings.screensaverWakeHint
+
+        navTabs[HomeTab.HOME]?.text = strings.navHome
+        navTabs[HomeTab.APPS]?.text = strings.navApps
+        navTabs[HomeTab.HDMI]?.text = strings.navHdmi
+        navTabs[HomeTab.SETTINGS]?.text = strings.navSettings
+
+        txtShowsHeader.text = strings.recommendedShows
+        txtMostUsedHeader.text = strings.mostUsedApps
+        txtHdmiHeader.text = strings.hdmiAndInputs
+        txtSettingsSidebarHeader.text = strings.settingsHeader
+
+        setCats[SettingsCategory.DISPLAY_LOCK]?.text = strings.catDisplayLock
+        setCats[SettingsCategory.PICTURE_COLOR]?.text = strings.catPictureColor
+        setCats[SettingsCategory.TASTE]?.text = strings.catTaste
+        setCats[SettingsCategory.SECURITY_PROXIMITY]?.text = strings.catSecurity
+        setCats[SettingsCategory.WIFI]?.text = strings.catWifi
+        setCats[SettingsCategory.BLUETOOTH]?.text = strings.catBluetooth
+        setCats[SettingsCategory.AUDIO]?.text = strings.catAudio
+        setCats[SettingsCategory.UPDATES]?.text = strings.catUpdates
+        setCats[SettingsCategory.DEBUG_LIMITS]?.text = strings.catDebug
+
+        etUniversalSearch.hint = strings.search
+        txtSearchEmptyCenter.text = strings.search
+        txtSearchAppsHeader.text = strings.installedApps
+        txtSearchShowsHeader.text = strings.showsAndSeries
+        txtGalleryTitle.text = strings.galleryTitle
+        btnGalleryAll.text = strings.filterAll
+        btnGalleryPhotos.text = strings.galleryPhotos
+        btnGalleryVideos.text = strings.galleryVideos
+        txtFilesTitle.text = strings.filesTitle
+        txtStorageTitle.text = strings.storageTitle
+        txtStorageAppsHeader.text = strings.storageLargestApps
+        txtRemoteTitle.text = strings.remoteTitle
+        txtIconEditorTitle.text = strings.iconEditorTitle
+        findViewById<TextView>(R.id.btnCloseStorage).text = strings.done
+        findViewById<TextView>(R.id.btnClearPicCache).text = strings.storageClearCache
+        findViewById<TextView>(R.id.btnCloseGallery).text = strings.close
+        findViewById<TextView>(R.id.btnCloseFiles).text = strings.close
+        findViewById<TextView>(R.id.btnFilesUp).text = strings.up
+        findViewById<TextView>(R.id.btnFilesStorage).text = strings.appStorage
+        findViewById<TextView>(R.id.btnCloseWebRemote).text = strings.close
+        findViewById<TextView>(R.id.btnCloseIconEditor).text = strings.done
+        findViewById<TextView>(R.id.btnViewerSetWallpaper).text = strings.gallerySetWallpaper
+        findViewById<TextView>(R.id.btnViewerPrev).text = strings.prev
+        findViewById<TextView>(R.id.btnViewerNext).text = strings.next
+        findViewById<TextView>(R.id.btnViewerClose).text = strings.back
+        findViewById<TextView>(R.id.btnLockPickImage).text = strings.customize
+        edTabs[EditorTab.IMAGE]?.text = strings.edTabImage
+        edTabs[EditorTab.DEPTH]?.text = strings.edTabDepth
+        edTabs[EditorTab.POSITION]?.text = strings.edTabPosition
+        edTabs[EditorTab.STYLE]?.text = strings.edTabStyle
+
+        if (::appsAdapter.isInitialized) appsAdapter.notifyDataSetChanged()
+        if (::mostUsedAdapter.isInitialized) mostUsedAdapter.notifyDataSetChanged()
+        renderAppsFilterBar(latestAllApps)
+        rebuildHomeHdmiRow(engine.launcher.state.value)
+        if (currentTab == HomeTab.SETTINGS) renderSettingsCategory()
+    }
+
+    private fun applyOverlayThemes(isLight: Boolean, matte: Boolean) {
+        val d = resources.displayMetrics.density
+        val overlayBg = if (isLight) Color.argb(245, 243, 245, 249) else Color.argb(236, 9, 12, 18)
+        val cardBg = if (isLight) Color.WHITE else Color.rgb(24, 30, 40)
+        val textColor = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+        val mutedColor = if (isLight) Color.rgb(71, 85, 105) else Color.rgb(148, 163, 184)
+        val accentColor = if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198)
+
+        imgSearchBubbleIcon.setColorFilter(textColor)
+        imgExpandedSearchIcon.setColorFilter(textColor)
+        expandedSearchBar.background = RecsUi.rounded(
+            if (isLight) Color.WHITE else if (matte) Color.rgb(35, 41, 54) else Color.argb(230, 22, 28, 40),
+            999f * d
+        )
+        etUniversalSearch.setTextColor(textColor)
+        etUniversalSearch.setHintTextColor(mutedColor)
+        btnCloseSearch.setTextColor(textColor)
+        txtSearchEmptyCenter.setTextColor(textColor)
+        txtSearchStatus.setTextColor(mutedColor)
+        txtSearchAppsHeader.setTextColor(accentColor)
+        txtSearchShowsHeader.setTextColor(accentColor)
+        txtHomeWeather.setTextColor(textColor)
+
+        listOf(searchOverlay, storageOverlay, galleryOverlay, fileExplorerOverlay, webRemoteOverlay, iconEditorOverlay, allShowsOverlay).forEach {
+            it.setBackgroundColor(overlayBg)
+        }
+        storageCard.background = RecsUi.rounded(cardBg, 14f * d)
+        webRemoteCard.background = RecsUi.rounded(cardBg, 18f * d)
+
+        listOf(txtStorageTitle, txtStorageSummary, txtGalleryTitle, txtFilesTitle, txtRemoteTitle, txtRemoteToken, txtIconEditorTitle).forEach {
+            it.setTextColor(textColor)
+        }
+        listOf(txtCacheBreakdown, txtGalleryStatus, txtFilesPath, txtRemoteStatus).forEach {
+            it.setTextColor(mutedColor)
+        }
+        txtStorageAppsHeader.setTextColor(accentColor)
+        txtRemoteUrl.setTextColor(accentColor)
     }
 
     private fun applyDisplayPrefs(prefs: DisplayPrefs) {
         soundEngine.enabled = prefs.uiSoundsEnabled
+        applyLanguage(prefs.language)
         applyThemeMode(prefs.themeMode)
         applyInterfaceStyle()
         applySeriesBackdropMode(prefs.seriesBackdropMode)
@@ -825,9 +964,10 @@ class MainActivity : Activity() {
         txtSettingsSubtitle.setShadowLayer(6f, 0f, 1.5f, shadowColor)
 
         val limits = engine.debugLimits.value
-        (listOf(glassNavRail, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
+        (listOf(glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
             applyBendParamsTo(it, limits)
         }
+        applyOverlayThemes(isLight, isCleanMatte())
         refreshTabVisuals()
         refreshSettingsCatVisuals()
         renderAppsFilterBar(latestAllApps)
@@ -995,7 +1135,7 @@ class MainActivity : Activity() {
 
     private fun applyDebugLimits(limits: DebugLimitsConfig) {
         val allGlass = listOf(
-            glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+            glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
             glassLockPerf, glassProximityBadge, glassLockMedia,
             glassLockActions, glassEditorDock
         ) + dynamicHomeGlassCards
@@ -1022,6 +1162,7 @@ class MainActivity : Activity() {
 
     private fun setupLiquidGlass() {
         configureLiveGlass(glassNavRail, homeBackdropLayer, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassSearchBubble, homeBackdropLayer, pressScale = 1.08f, dynamic = false)
         configureLiveGlass(glassSettingsSidebar, homeBackdropLayer, pressScale = 1.01f, dynamic = false)
         configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f, dynamic = false)
         glassSettingsDetail.enablePressEffect = false
@@ -1053,7 +1194,7 @@ class MainActivity : Activity() {
         }
         if (isCleanMatte()) {
             (listOf(
-                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+                glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
                 glassLockPerf, glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
@@ -1172,7 +1313,7 @@ class MainActivity : Activity() {
                     engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
                     engine.launcher.refreshStatusOnly()
                     val vol = engine.launcher.state.value.status.volumePercent
-                    liquidDropHud.showVolume(vol, muted = false)
+                    liquidDropHud.showVolume(vol, muted = false, labelOverride = strings.hudVolume)
                     soundEngine.playFocus()
                     return true
                 }
@@ -1180,7 +1321,7 @@ class MainActivity : Activity() {
                     engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
                     engine.launcher.refreshStatusOnly()
                     val vol = engine.launcher.state.value.status.volumePercent
-                    liquidDropHud.showVolume(vol, muted = vol == 0)
+                    liquidDropHud.showVolume(vol, muted = vol == 0, labelOverride = if (vol == 0) strings.hudMuted else strings.hudVolume)
                     soundEngine.playFocus()
                     return true
                 }
@@ -1188,7 +1329,7 @@ class MainActivity : Activity() {
                     engine.launcher.systemController.toggleMute()
                     engine.launcher.refreshStatusOnly()
                     val vol = engine.launcher.state.value.status.volumePercent
-                    liquidDropHud.showVolume(vol, muted = vol == 0)
+                    liquidDropHud.showVolume(vol, muted = vol == 0, labelOverride = if (vol == 0) strings.hudMuted else strings.hudVolume)
                     return true
                 }
                 KeyEvent.KEYCODE_SEARCH -> {
@@ -1477,6 +1618,9 @@ class MainActivity : Activity() {
         mostUsedAdapter = AppGridAdapter(
             layoutRes = R.layout.item_home_app_card,
             visualProvider = appVisualProvider,
+            labelProvider = { entry -> AppStrings.builtinLabel(entry.packageName, entry.label, strings.language) },
+            isLightProvider = { engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT },
+            isMatteProvider = { isCleanMatte() },
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
                     if (!BuiltinApps.isBuiltin(entry.packageName)) returningFromExternalApp = true
@@ -1498,6 +1642,9 @@ class MainActivity : Activity() {
         appsAdapter = AppGridAdapter(
             layoutRes = R.layout.item_app_tile,
             visualProvider = appVisualProvider,
+            labelProvider = { entry -> AppStrings.builtinLabel(entry.packageName, entry.label, strings.language) },
+            isLightProvider = { engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT },
+            isMatteProvider = { isCleanMatte() },
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
                     if (!BuiltinApps.isBuiltin(entry.packageName)) returningFromExternalApp = true
@@ -1630,8 +1777,9 @@ class MainActivity : Activity() {
 
         when (currentSettingsCat) {
             SettingsCategory.DISPLAY_LOCK -> {
-                txtSettingsTitle.text = "Display & Lock"
-                txtSettingsSubtitle.text = "Lock screen, editor, media widget, dimmer, sleep timer & keystone"
+                val lang = engine.displayPrefs.value.language
+                txtSettingsTitle.text = strings.displayTitle
+                txtSettingsSubtitle.text = strings.displaySubtitle
                 val style = engine.clockStyle.value
                 val dimPct = (engine.nightDimAlpha.value * 100f).roundToInt()
                 val sleepState = engine.sleepTimer.state.value
@@ -1639,9 +1787,33 @@ class MainActivity : Activity() {
 
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Interface Style",
-                        "Liquid Glass refraction vs clean flat Matte style (same as Recommendations)",
-                        engine.displayPrefs.value.interfaceStyle.label
+                        strings.settingLanguage,
+                        strings.settingLanguageSub,
+                        lang.label
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val next = if (p.language == AppLanguage.ENGLISH) AppLanguage.FRENCH else AppLanguage.ENGLISH
+                            p.copy(language = next)
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        strings.settingTheme,
+                        strings.settingThemeSub,
+                        AppStrings.themeLabel(engine.displayPrefs.value.themeMode, lang)
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val next = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
+                            p.copy(themeMode = next)
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        strings.settingInterfaceStyle,
+                        strings.settingInterfaceStyleSub,
+                        AppStrings.interfaceStyleLabel(engine.displayPrefs.value.interfaceStyle, lang)
                     ) {
                         engine.updateDisplayPrefs { p ->
                             val next = if (p.interfaceStyle == InterfaceStyle.LIQUID_GLASS) {
@@ -1650,18 +1822,6 @@ class MainActivity : Activity() {
                                 InterfaceStyle.LIQUID_GLASS
                             }
                             p.copy(interfaceStyle = next)
-                        }
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Appearance (Dark / Light)",
-                        "Switch PIC between smoked Dark glass and frosted Light glass",
-                        engine.displayPrefs.value.themeMode.label
-                    ) {
-                        engine.updateDisplayPrefs { p ->
-                            val next = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
-                            p.copy(themeMode = next)
                         }
                     }
                 )
@@ -1782,9 +1942,9 @@ class MainActivity : Activity() {
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Live Weather Pill",
-                        "Optional Open-Meteo weather (0 network calls when Off · 30m cache)",
-                        if (engine.displayPrefs.value.showWeatherPill) "On" else "Off"
+                        strings.settingWeather,
+                        strings.settingWeatherSub,
+                        if (engine.displayPrefs.value.showWeatherPill) strings.on else strings.off
                     ) {
                         engine.updateDisplayPrefs { p -> p.copy(showWeatherPill = !p.showWeatherPill) }
                         if (engine.displayPrefs.value.showWeatherPill) {
@@ -1795,9 +1955,9 @@ class MainActivity : Activity() {
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Screensaver Mode",
-                        "Low-CPU idle screen (Floating Clock / Liquid Ripples / Photo Slideshow)",
-                        engine.displayPrefs.value.screensaverMode.label
+                        strings.settingScreensaver,
+                        strings.settingScreensaverSub,
+                        AppStrings.screensaverLabel(engine.displayPrefs.value.screensaverMode, engine.displayPrefs.value.language)
                     ) {
                         engine.updateDisplayPrefs { p ->
                             val modes = ScreensaverMode.entries
@@ -1808,44 +1968,47 @@ class MainActivity : Activity() {
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Preview Screensaver",
-                        "Launch the active screensaver right now (press any key to exit)",
-                        "Preview"
+                        strings.settingScreensaverPreview,
+                        strings.settingScreensaverPreviewSub,
+                        strings.preview
                     ) {
                         startScreensaverPreview()
                     }
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Gallery (Photos & Videos)",
-                        "Browse local photos/videos and set any photo as Lock Wallpaper",
-                        "Open"
+                        strings.appGallery,
+                        strings.galleryTitle,
+                        strings.open
                     ) {
                         showGalleryOverlay()
                     }
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Storage Manager",
-                        "View device usage, PIC cache breakdown, and largest apps",
-                        "Open"
+                        strings.appStorage,
+                        strings.storageTitle,
+                        strings.open
                     ) {
                         showStorageOverlay()
                     }
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Phone Web Remote (QR Code)",
-                        "Control PIC from iPhone/Android browser (0 CPU when stopped)",
-                        if (webRemoteServer.isRunning) "Running" else "Off"
+                        strings.appRemote,
+                        strings.remoteWaiting,
+                        if (webRemoteServer.isRunning) strings.on else strings.off
                     ) {
                         showWebRemoteOverlay()
                     }
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow("Night Dimmer", "Software brightness overlay for dark rooms", if (dimPct == 0) "Off" else "$dimPct%") {
+                    createSettingRow(strings.settingNightDim, strings.settingNightDimSub, if (dimPct == 0) strings.off else "$dimPct%") {
                         val nextDim = engine.cycleNightDim()
-                        liquidDropHud.showBrightness(((1f - nextDim) * 100f).roundToInt(), if (nextDim <= 0.01f) "Brightness" else "Night Dim")
+                        liquidDropHud.showBrightness(
+                            ((1f - nextDim) * 100f).roundToInt(),
+                            if (nextDim <= 0.01f) strings.hudBrightness else strings.hudNightDim
+                        )
                         renderSettingsCategory()
                     }
                 )
@@ -2012,43 +2175,43 @@ class MainActivity : Activity() {
 
             SettingsCategory.AUDIO -> {
                 val vol = engine.launcher.state.value.status.volumePercent
-                txtSettingsTitle.text = "Audio"
-                txtSettingsSubtitle.text = "Master media volume: $vol%"
+                txtSettingsTitle.text = strings.audioTitle
+                txtSettingsSubtitle.text = "${strings.audioVolSubPrefix}: $vol%"
                 audioVolumeBar.visibility = View.VISIBLE
                 audioVolumeBar.progress = vol
 
                 settingsRowsContainer.addView(
-                    createSettingRow("Volume Up", "Increase media volume by 1 step", "+") {
+                    createSettingRow(strings.audioVolUp, strings.audioVolUpSub, "+") {
                         engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
                         engine.launcher.refreshStatusOnly()
                         val nextVol = engine.launcher.state.value.status.volumePercent
-                        liquidDropHud.showVolume(nextVol, muted = false)
+                        liquidDropHud.showVolume(nextVol, muted = false, labelOverride = strings.hudVolume)
                         renderSettingsCategory()
                     }
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow("Volume Down", "Decrease media volume by 1 step", "-") {
+                    createSettingRow(strings.audioVolDown, strings.audioVolDownSub, "-") {
                         engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
                         engine.launcher.refreshStatusOnly()
                         val nextVol = engine.launcher.state.value.status.volumePercent
-                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0)
+                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0, labelOverride = if (nextVol == 0) strings.hudMuted else strings.hudVolume)
                         renderSettingsCategory()
                     }
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow("Mute / Unmute", "Toggle audio output mute", if (vol == 0) "Muted" else "$vol%") {
+                    createSettingRow(strings.audioMute, strings.audioMuteSub, if (vol == 0) strings.audioMuted else "$vol%") {
                         engine.launcher.systemController.toggleMute()
                         engine.launcher.refreshStatusOnly()
                         val nextVol = engine.launcher.state.value.status.volumePercent
-                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0)
+                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0, labelOverride = if (nextVol == 0) strings.hudMuted else strings.hudVolume)
                         renderSettingsCategory()
                     }
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
-                        "Liquid UI Sounds",
-                        "Subtle synthesized water/glass chimes on focus, click, back & unlock",
-                        if (engine.displayPrefs.value.uiSoundsEnabled) "On" else "Off"
+                        strings.audioSounds,
+                        strings.audioSoundsSub,
+                        if (engine.displayPrefs.value.uiSoundsEnabled) strings.on else strings.off
                     ) {
                         engine.updateDisplayPrefs { p -> p.copy(uiSoundsEnabled = !p.uiSoundsEnabled) }
                         if (engine.displayPrefs.value.uiSoundsEnabled) soundEngine.playUnlock()
@@ -3127,8 +3290,18 @@ class MainActivity : Activity() {
             val active = filter == activeAppFilter
             val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
             val matte = isCleanMatte()
+            val filterLabel = when (filter) {
+                AppFilter.ALL -> strings.filterAll
+                AppFilter.PINNED -> strings.filterPinned
+                AppFilter.STREAMING -> strings.filterStreaming
+                AppFilter.MEDIA -> strings.filterMedia
+                AppFilter.MIRRORING -> strings.filterMirroring
+                AppFilter.HDMI -> strings.filterHdmi
+                AppFilter.UTILITY -> strings.filterUtility
+                AppFilter.OTHER -> strings.filterOther
+            }
             val pill = TextView(this).apply {
-                text = if (filter == AppFilter.ALL) "All ($count)" else "${filter.label} ($count)"
+                text = "$filterLabel ($count)"
                 textSize = 12f
                 setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(
@@ -3179,7 +3352,17 @@ class MainActivity : Activity() {
         }
 
         val filtered = filterApps(apps, activeAppFilter)
-        txtAppsHeader.text = "${activeAppFilter.label.lowercase(Locale.ROOT)} (${filtered.size}) · long-press to pin"
+        val activeLabel = when (activeAppFilter) {
+            AppFilter.ALL -> strings.filterAll
+            AppFilter.PINNED -> strings.filterPinned
+            AppFilter.STREAMING -> strings.filterStreaming
+            AppFilter.MEDIA -> strings.filterMedia
+            AppFilter.MIRRORING -> strings.filterMirroring
+            AppFilter.HDMI -> strings.filterHdmi
+            AppFilter.UTILITY -> strings.filterUtility
+            AppFilter.OTHER -> strings.filterOther
+        }
+        txtAppsHeader.text = "$activeLabel (${filtered.size}) · ${strings.longPressToPin}"
         appsAdapter.submitList(filtered)
     }
 
@@ -3602,9 +3785,14 @@ class MainActivity : Activity() {
     // =========================================================================
 
     private fun wireV2Overlays() {
-        btnOpenSearch.setOnClickListener {
+        glassSearchBubble.setOnClickListener {
             soundEngine.playClick()
             showSearchOverlay()
+        }
+        glassSearchBubble.setOnFocusChangeListener { v, focused ->
+            if (focused) soundEngine.playFocus()
+            FluidViewPhysics.springScale(v, if (focused) 1.09f else 1.0f)
+            glassSearchBubble.invalidate()
         }
 
         screensaverView.onDismissRequest = {
@@ -3613,11 +3801,8 @@ class MainActivity : Activity() {
             resetIdleScreensaverTimer()
         }
 
-        // Universal Search
-        findViewById<View>(R.id.btnCloseSearch).setOnClickListener { hideSearchOverlay() }
-        findViewById<View>(R.id.btnSearchGo).setOnClickListener {
-            performUniversalSearch(etUniversalSearch.text?.toString().orEmpty())
-        }
+        // Universal Search (expanding full topbar, 1s pause debounce, centered empty text)
+        btnCloseSearch.setOnClickListener { hideSearchOverlay() }
         etUniversalSearch.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
                 performUniversalSearch(etUniversalSearch.text?.toString().orEmpty())
@@ -3631,16 +3816,19 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 val q = s?.toString().orEmpty()
-                renderLocalSearchApps(q)
                 searchJob?.cancel()
-                if (q.trim().length >= 2) {
-                    searchJob = uiScope.launch {
-                        delay(320L)
-                        performShowSearch(q.trim())
-                    }
-                } else {
+                if (q.isBlank()) {
+                    txtSearchEmptyCenter.text = strings.search
+                    txtSearchEmptyCenter.visibility = View.VISIBLE
+                    searchResultsScroll.visibility = View.GONE
+                    searchAppsContainer.removeAllViews()
                     searchShowsContainer.removeAllViews()
-                    txtSearchStatus.text = "Type at least 2 characters to search TV shows online"
+                } else {
+                    searchJob = uiScope.launch {
+                        // Wait 1 full second after user stops typing before displaying results
+                        delay(1_000L)
+                        performUniversalSearch(q)
+                    }
                 }
             }
         })
@@ -3704,22 +3892,8 @@ class MainActivity : Activity() {
             showStorageOverlay()
         }
 
-        // On-Device Phone Web Remote
+        // On-Device Phone Web Remote (auto-starts on open, auto-closes when phone connects)
         findViewById<View>(R.id.btnCloseWebRemote).setOnClickListener { hideWebRemoteOverlay() }
-        btnToggleWebRemote.setOnClickListener {
-            soundEngine.playClick()
-            if (webRemoteServer.isRunning) {
-                webRemoteServer.stop()
-                showToast("Phone Web Remote stopped")
-            } else {
-                if (webRemoteServer.start()) {
-                    showToast("Web Remote started on port ${webRemoteServer.actualPort}")
-                } else {
-                    showToast("Could not start Web Remote server")
-                }
-            }
-            refreshWebRemoteUi()
-        }
     }
 
     private fun refreshWeatherIfEnabled(force: Boolean) {
@@ -3789,29 +3963,69 @@ class MainActivity : Activity() {
     }
 
     private fun showSearchOverlay(prefill: String = "") {
+        val imm = getSystemService(InputMethodManager::class.java)
+        homeHeaderRow.animate().alpha(0f).setDuration(140).withEndAction {
+            homeHeaderRow.visibility = View.INVISIBLE
+        }.start()
+
+        expandedSearchBar.pivotX = expandedSearchBar.width.toFloat().coerceAtLeast(300f)
+        expandedSearchBar.scaleX = 0.22f
+        expandedSearchBar.alpha = 0f
+        expandedSearchBar.visibility = View.VISIBLE
+        expandedSearchBar.animate()
+            .scaleX(1f)
+            .alpha(1f)
+            .setDuration(240)
+            .start()
+
         searchOverlay.alpha = 0f
         searchOverlay.visibility = View.VISIBLE
-        searchOverlay.animate().alpha(1f).setDuration(200).start()
+        searchOverlay.animate().alpha(1f).setDuration(180).start()
+
         etUniversalSearch.setText(prefill)
         etUniversalSearch.setSelection(prefill.length)
-        renderLocalSearchApps(prefill)
-        if (prefill.trim().length >= 2) performUniversalSearch(prefill)
+        if (prefill.isBlank()) {
+            txtSearchEmptyCenter.text = strings.search
+            txtSearchEmptyCenter.visibility = View.VISIBLE
+            searchResultsScroll.visibility = View.GONE
+            searchAppsContainer.removeAllViews()
+            searchShowsContainer.removeAllViews()
+        } else {
+            performUniversalSearch(prefill)
+        }
         etUniversalSearch.requestFocus()
+        imm?.showSoftInput(etUniversalSearch, InputMethodManager.SHOW_IMPLICIT)
     }
 
     private fun hideSearchOverlay() {
         searchJob?.cancel()
         soundEngine.playBack()
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(etUniversalSearch.windowToken, 0)
+        expandedSearchBar.animate()
+            .scaleX(0.22f)
+            .alpha(0f)
+            .setDuration(180)
+            .withEndAction { expandedSearchBar.visibility = View.GONE }
+            .start()
+        homeHeaderRow.visibility = View.VISIBLE
+        homeHeaderRow.alpha = 0f
+        homeHeaderRow.animate().alpha(1f).setDuration(180).start()
         searchOverlay.animate().alpha(0f).setDuration(160).withEndAction {
             searchOverlay.visibility = View.GONE
-            btnOpenSearch.requestFocus()
+            glassSearchBubble.requestFocus()
         }.start()
     }
 
     private fun performUniversalSearch(raw: String) {
         val q = raw.trim()
+        if (q.isEmpty()) {
+            txtSearchEmptyCenter.visibility = View.VISIBLE
+            searchResultsScroll.visibility = View.GONE
+            return
+        }
+        txtSearchEmptyCenter.visibility = View.GONE
+        searchResultsScroll.visibility = View.VISIBLE
         renderLocalSearchApps(q)
-        if (q.isEmpty()) return
         searchJob?.cancel()
         searchJob = uiScope.launch { performShowSearch(q) }
     }
@@ -3819,22 +4033,21 @@ class MainActivity : Activity() {
     private fun renderLocalSearchApps(query: String) {
         searchAppsContainer.removeAllViews()
         val q = query.trim().lowercase(Locale.ROOT)
-        val matches = if (q.isEmpty()) {
-            latestAllApps.take(8)
-        } else {
-            latestAllApps.filter {
+        val matches = latestAllApps.filter {
+            val localized = AppStrings.builtinLabel(it.packageName, it.label, strings.language)
+            localized.lowercase(Locale.ROOT).contains(q) ||
                 it.label.lowercase(Locale.ROOT).contains(q) ||
-                    it.packageName.lowercase(Locale.ROOT).contains(q)
-            }.take(10)
-        }
+                it.packageName.lowercase(Locale.ROOT).contains(q)
+        }.take(10)
         if (matches.isEmpty()) {
-            searchAppsContainer.addView(createSettingRow("No matching apps", "Try a different keyword", "") {})
+            searchAppsContainer.addView(createSettingRow(strings.noMatchingApps, strings.tryAnotherKeyword, "") {})
             return
         }
         for (app in matches) {
-            searchAppsContainer.addView(createSettingRow(app.label, app.packageName, "Open") {
+            val label = AppStrings.builtinLabel(app.packageName, app.label, strings.language)
+            searchAppsContainer.addView(createSettingRow(label, app.packageName, strings.open) {
                 hideSearchOverlay()
-                if (engine.launcher.launchApp(app.packageName)) {
+                if (engine.launcher.launchApp(app.packageName) && !BuiltinApps.isBuiltin(app.packageName)) {
                     returningFromExternalApp = true
                 }
             })
@@ -3842,16 +4055,16 @@ class MainActivity : Activity() {
     }
 
     private suspend fun performShowSearch(query: String) {
-        txtSearchStatus.text = "Searching TVMaze for \"$query\"…"
+        txtSearchStatus.text = strings.searchingShows
         val shows = engine.seriesArtwork.searchShows(query, limit = 8)
         if (isDestroyed || searchOverlay.visibility != View.VISIBLE) return
         searchShowsContainer.removeAllViews()
         if (shows.isEmpty()) {
-            txtSearchStatus.text = "No show results for \"$query\""
-            searchShowsContainer.addView(createSettingRow("No shows found", "Check connection or try another title", "") {})
+            txtSearchStatus.text = strings.noShowsFound
+            searchShowsContainer.addView(createSettingRow(strings.noShowsFound, strings.checkConnectionOrTitle, "") {})
             return
         }
-        txtSearchStatus.text = "Found ${shows.size} shows for \"$query\""
+        txtSearchStatus.text = String.format(strings.foundShowsFmt, shows.size)
         for (show in shows) {
             val sub = listOfNotNull(show.year, show.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
                 .ifBlank { "TV Series" }
@@ -3859,7 +4072,7 @@ class MainActivity : Activity() {
             searchShowsContainer.addView(createSettingRow(show.showName, sub, badge) {
                 hideSearchOverlay()
                 recommendations.onOpened(show.showName)
-                showToast("Opening ${show.showName}")
+                showToast(show.showName)
             })
         }
     }
@@ -4006,18 +4219,24 @@ class MainActivity : Activity() {
     }
 
     private fun showWebRemoteOverlay() {
+        webRemoteServer.isFrench = engine.displayPrefs.value.language == AppLanguage.FRENCH
+        if (!webRemoteServer.isRunning) {
+            if (!webRemoteServer.start()) {
+                showToast(strings.remoteFailed)
+            }
+        }
         webRemoteOverlay.alpha = 0f
         webRemoteOverlay.visibility = View.VISIBLE
         webRemoteOverlay.animate().alpha(1f).setDuration(200).start()
         refreshWebRemoteUi()
-        btnToggleWebRemote.requestFocus()
+        findViewById<View>(R.id.btnCloseWebRemote).requestFocus()
     }
 
-    private fun hideWebRemoteOverlay() {
+    private fun hideWebRemoteOverlay(keepConnectedServer: Boolean = false) {
         soundEngine.playBack()
-        if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
+        if (!keepConnectedServer && WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
             webRemoteServer.stop()
-            showToast("Web Remote stopped (no phone connected)")
+            showToast(strings.remoteStoppedToast)
         }
         webRemoteOverlay.animate().alpha(0f).setDuration(160).withEndAction {
             webRemoteOverlay.visibility = View.GONE
@@ -4027,23 +4246,19 @@ class MainActivity : Activity() {
     private fun refreshWebRemoteUi() {
         if (webRemoteServer.isRunning) {
             txtRemoteStatus.text = if (webRemoteServer.hasConnectedPhone) {
-                "Phone connected · safe to close this panel"
+                strings.remoteConnected
             } else {
-                "Waiting for phone… (auto-stops if closed before connecting)"
+                strings.remoteWaiting
             }
-            txtRemoteStatus.setTextColor(Color.rgb(142, 225, 198))
             txtRemoteUrl.text = webRemoteServer.connectUrl
-            txtRemoteToken.text = "Pairing PIN: ${webRemoteServer.token}"
-            btnToggleWebRemote.text = "Stop Server"
+            txtRemoteToken.text = "${strings.remotePinLabel}: ${webRemoteServer.token}"
             remoteQrBitmap?.takeIf { !it.isRecycled }?.recycle()
             remoteQrBitmap = WebRemoteServer.generateQrBitmap(webRemoteServer.connectUrl, 260)
             imgRemoteQr.setImageBitmap(remoteQrBitmap)
         } else {
-            txtRemoteStatus.text = "Stopped (0 CPU / 0 open ports)"
-            txtRemoteStatus.setTextColor(Color.rgb(148, 163, 184))
-            txtRemoteUrl.text = "Tap Start Server to generate QR code"
-            txtRemoteToken.text = "Pairing PIN: ----"
-            btnToggleWebRemote.text = "Start Server"
+            txtRemoteStatus.text = strings.remoteStarting
+            txtRemoteUrl.text = ""
+            txtRemoteToken.text = "${strings.remotePinLabel}: ----"
             imgRemoteQr.setImageDrawable(null)
             remoteQrBitmap?.takeIf { !it.isRecycled }?.recycle()
             remoteQrBitmap = null
@@ -4515,6 +4730,9 @@ class MainActivity : Activity() {
     private class AppGridAdapter(
         private val layoutRes: Int,
         private val visualProvider: (String) -> AppVisual,
+        private val labelProvider: (AppEntry) -> String,
+        private val isLightProvider: () -> Boolean,
+        private val isMatteProvider: () -> Boolean,
         private val onClick: (AppEntry) -> Unit,
         private val onLongClick: (AppEntry) -> Unit
     ) : RecyclerView.Adapter<AppGridAdapter.AppViewHolder>() {
@@ -4532,7 +4750,7 @@ class MainActivity : Activity() {
         }
 
         override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
-            holder.bind(items[position], visualProvider, onClick, onLongClick)
+            holder.bind(items[position], visualProvider, labelProvider, isLightProvider(), isMatteProvider(), onClick, onLongClick)
         }
 
         override fun getItemCount(): Int = items.size
@@ -4543,6 +4761,7 @@ class MainActivity : Activity() {
             private val imgIcon: ImageView = itemView.findViewById(R.id.imgAppIcon)
             private val txtLabel: TextView = itemView.findViewById(R.id.txtAppLabel)
             private val txtPinBadge: TextView? = itemView.findViewById(R.id.txtAppPinBadge)
+            private val labelScrim: View? = txtLabel.parent as? View
 
             init {
                 val radiusPx = 16f * itemView.resources.displayMetrics.density
@@ -4557,10 +4776,13 @@ class MainActivity : Activity() {
             fun bind(
                 entry: AppEntry,
                 visualProvider: (String) -> AppVisual,
+                labelProvider: (AppEntry) -> String,
+                isLight: Boolean,
+                isMatte: Boolean,
                 onClick: (AppEntry) -> Unit,
                 onLongClick: (AppEntry) -> Unit
             ) {
-                txtLabel.text = entry.label
+                txtLabel.text = labelProvider(entry)
                 txtPinBadge?.visibility = if (entry.isPinned) View.VISIBLE else View.GONE
                 val visual = visualProvider(entry.packageName)
                 if (visual.isBanner && visual.drawable != null) {
@@ -4568,10 +4790,27 @@ class MainActivity : Activity() {
                     imgBanner?.visibility = View.VISIBLE
                     imgIcon.visibility = View.GONE
                     tintBg?.visibility = View.GONE
+                    labelScrim?.setBackgroundResource(R.drawable.app_card_label_scrim)
+                    txtLabel.setTextColor(Color.WHITE)
+                    txtLabel.setShadowLayer(4f, 0f, 1f, Color.argb(204, 0, 0, 0))
                 } else {
                     imgBanner?.visibility = View.GONE
                     tintBg?.visibility = View.VISIBLE
-                    tintBg?.setBackgroundColor(visual.dominantColor)
+                    val bgColor = when {
+                        isMatte && isLight -> Color.WHITE
+                        isMatte -> Color.rgb(35, 41, 54)
+                        else -> visual.dominantColor
+                    }
+                    tintBg?.setBackgroundColor(bgColor)
+                    if (isLight) {
+                        labelScrim?.setBackgroundColor(Color.TRANSPARENT)
+                        txtLabel.setTextColor(Color.rgb(15, 23, 42))
+                        txtLabel.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                    } else {
+                        labelScrim?.setBackgroundResource(R.drawable.app_card_label_scrim)
+                        txtLabel.setTextColor(Color.WHITE)
+                        txtLabel.setShadowLayer(4f, 0f, 1f, Color.argb(204, 0, 0, 0))
+                    }
                     if (visual.drawable != null) {
                         imgIcon.setImageDrawable(visual.drawable)
                         imgIcon.visibility = View.VISIBLE

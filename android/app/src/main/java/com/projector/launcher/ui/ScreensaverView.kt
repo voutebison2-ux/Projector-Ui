@@ -37,6 +37,7 @@ class ScreensaverView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     var onDismissRequest: (() -> Unit)? = null
+    var wakeHintText: String = "Press any key to wake"
 
     private var mode: ScreensaverMode = ScreensaverMode.OFF
     private var running = false
@@ -169,7 +170,7 @@ class ScreensaverView @JvmOverloads constructor(
         val now = Date()
         canvas.drawText(timeFmt.format(now), cx, cy, clockPaint)
         canvas.drawText(dateFmt.format(now), cx, cy + 38f * density, datePaint)
-        canvas.drawText("Press any key to wake", width * 0.5f, height - 28f * density, hintPaint)
+        canvas.drawText(wakeHintText, width * 0.5f, height - 28f * density, hintPaint)
     }
 
     private fun drawAmbientDroplets(canvas: Canvas, elapsedSec: Float) {
@@ -193,7 +194,7 @@ class ScreensaverView @JvmOverloads constructor(
         clockPaint.alpha = 185
         canvas.drawText(timeFmt.format(now), width * 0.5f, height * 0.53f, clockPaint)
         clockPaint.alpha = 230
-        canvas.drawText("Press any key to wake", width * 0.5f, height - 28f * density, hintPaint)
+        canvas.drawText(wakeHintText, width * 0.5f, height - 28f * density, hintPaint)
     }
 
     private fun drawPhotoFrame(canvas: Canvas, elapsedSec: Float) {

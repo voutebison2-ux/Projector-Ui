@@ -84,6 +84,9 @@ class WebRemoteServer(
 ) {
 
     @Volatile
+    var isFrench: Boolean = false
+
+    @Volatile
     var isRunning: Boolean = false
         private set
 
@@ -249,10 +252,31 @@ class WebRemoteServer(
         }
     }
 
-    private fun buildMobileHtml(tok: String): String = """
-<!doctype html><html lang="en"><head>
+    private fun buildMobileHtml(tok: String): String {
+        val fr = isFrench
+        val tNav = if (fr) "Navigation" else "Navigation"
+        val tVol = if (fr) "Volume &amp; Luminosité" else "Volume &amp; Brightness"
+        val tMedia = if (fr) "Média" else "Media"
+        val tSearch = if (fr) "Rechercher" else "Search &amp; Type"
+        val tSearchPh = if (fr) "Applis ou séries…" else "Search apps or shows…"
+        val tTabs = if (fr) "Onglets &amp; Modes" else "Tabs &amp; Modes"
+        val tApps = if (fr) "Lancement rapide" else "Quick Launch"
+        val tHome = if (fr) "⌂ Accueil" else "⌂ Home"
+        val tBack = if (fr) "← Retour" else "← Back"
+        val tLock = if (fr) "Verr." else "Lock"
+        val tMute = if (fr) "Muet" else "Mute"
+        val tDim = if (fr) "☀ Nuit" else "☀ Dim"
+        val tTheme = if (fr) "Sombre / Clair" else "Dark / Light"
+        val tSaver = if (fr) "Veille" else "Screensaver"
+        val tConnected = if (fr) "v2.00.000 · Connecté" else "v2.00.000 · Connected"
+        val tTabHome = if (fr) "Accueil" else "Home"
+        val tTabApps = if (fr) "Applis" else "Apps"
+        val tTabSet = if (fr) "Rég." else "Set"
+        val tTitle = if (fr) "TÉLÉCOMMANDE PIC" else "PIC REMOTE"
+        return """
+<!doctype html><html lang="${if (fr) "fr" else "en"}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>PIC Remote</title>
+<title>$tTitle</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;padding:16px;font-family:-apple-system,system-ui,sans-serif;color:#fff;min-height:100vh;
@@ -272,31 +296,31 @@ background:rgba(0,0,0,.35);color:#fff;font-size:14px;outline:none}
 .apps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
 .lbl{font-size:11px;color:#cbd5e1;margin-bottom:6px;text-transform:uppercase;letter-spacing:.08em}
 </style></head><body>
-<h1>PIC REMOTE</h1><div class="sub" id="st">v2.00.000 · Connected</div>
+<h1>$tTitle</h1><div class="sub" id="st">$tConnected</div>
 <div class="glass">
-  <div class="lbl">Navigation</div>
+  <div class="lbl">$tNav</div>
   <div class="dpad">
     <div class="sp"></div><button onclick="cmd('up')">▲</button><div class="sp"></div>
     <button onclick="cmd('left')">◀</button><button class="accent" onclick="cmd('ok')">OK</button><button onclick="cmd('right')">▶</button>
     <div class="sp"></div><button onclick="cmd('down')">▼</button><div class="sp"></div>
   </div>
   <div class="row" style="margin-top:10px">
-    <button onclick="cmd('back')">← Back</button>
-    <button onclick="cmd('home')">⌂ Home</button>
-    <button onclick="cmd('lock')">Lock</button>
+    <button onclick="cmd('back')">$tBack</button>
+    <button onclick="cmd('home')">$tHome</button>
+    <button onclick="cmd('lock')">$tLock</button>
   </div>
 </div>
 <div class="glass">
-  <div class="lbl">Volume &amp; Brightness</div>
+  <div class="lbl">$tVol</div>
   <div class="row">
     <button onclick="cmd('vol_down')">Vol −</button>
-    <button onclick="cmd('vol_mute')">Mute</button>
+    <button onclick="cmd('vol_mute')">$tMute</button>
     <button onclick="cmd('vol_up')">Vol +</button>
-    <button onclick="cmd('dim_cycle')">☀ Dim</button>
+    <button onclick="cmd('dim_cycle')">$tDim</button>
   </div>
 </div>
 <div class="glass">
-  <div class="lbl">Media</div>
+  <div class="lbl">$tMedia</div>
   <div class="row">
     <button onclick="cmd('media_prev')">⏮</button>
     <button class="accent" onclick="cmd('media_play')">⏯</button>
@@ -304,26 +328,26 @@ background:rgba(0,0,0,.35);color:#fff;font-size:14px;outline:none}
   </div>
 </div>
 <div class="glass">
-  <div class="lbl">Search &amp; Type</div>
+  <div class="lbl">$tSearch</div>
   <div class="row">
-    <input id="q" placeholder="Search apps or shows…">
+    <input id="q" placeholder="$tSearchPh">
     <button style="flex:0 0 74px" class="accent" onclick="doSearch()">Go</button>
   </div>
 </div>
 <div class="glass">
-  <div class="lbl">Tabs &amp; Modes</div>
+  <div class="lbl">$tTabs</div>
   <div class="row">
-    <button onclick="cmd('tab','HOME')">Home</button>
-    <button onclick="cmd('tab','APPS')">Apps</button>
+    <button onclick="cmd('tab','HOME')">$tTabHome</button>
+    <button onclick="cmd('tab','APPS')">$tTabApps</button>
     <button onclick="cmd('tab','HDMI')">HDMI</button>
-    <button onclick="cmd('tab','SETTINGS')">Set</button>
+    <button onclick="cmd('tab','SETTINGS')">$tTabSet</button>
   </div>
   <div class="row" style="margin-top:8px">
-    <button onclick="cmd('theme','toggle')">Dark / Light</button>
-    <button onclick="cmd('screensaver','toggle')">Screensaver</button>
+    <button onclick="cmd('theme','toggle')">$tTheme</button>
+    <button onclick="cmd('screensaver','toggle')">$tSaver</button>
   </div>
 </div>
-<div class="glass"><div class="lbl">Quick Launch</div><div class="apps" id="apps"></div></div>
+<div class="glass"><div class="lbl">$tApps</div><div class="apps" id="apps"></div></div>
 <script>
 const K='$tok';
 function cmd(a,v){fetch('/api/cmd?k='+K+'&a='+encodeURIComponent(a)+'&v='+encodeURIComponent(v||''),{method:'POST'}).then(()=>setTimeout(loadState,180)).catch(()=>{});}
@@ -336,6 +360,7 @@ const box=document.getElementById('apps');box.innerHTML='';
 loadState();
 </script></body></html>
 """.trimIndent()
+    }
 
     companion object {
         fun generateQrBitmap(content: String, sizePx: Int = 260): Bitmap? {

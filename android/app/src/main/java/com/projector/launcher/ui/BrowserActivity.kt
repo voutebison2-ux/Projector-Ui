@@ -30,8 +30,11 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.projector.launcher.core.DisplayPrefsStore
 import com.projector.launcher.core.browser.BrowserAddress
 import com.projector.launcher.core.color.ColorManager
+import com.projector.launcher.core.i18n.AppStrings
+import com.projector.launcher.core.i18n.PicStrings
 import com.projector.launcher.core.recs.RecommendationEngine
 import com.projector.launcher.core.recs.StreamingService
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +52,8 @@ class BrowserActivity : Activity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: RecommendationEngine
+    private lateinit var strings: PicStrings
+    private lateinit var pal: RecsPalette
     private lateinit var root: FrameLayout
     private lateinit var bar: LinearLayout
     private lateinit var address: EditText
@@ -69,6 +74,9 @@ class BrowserActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = DisplayPrefsStore(this).load()
+        strings = AppStrings.of(prefs.language)
+        pal = RecsUi.palette(prefs.themeMode)
         engine = RecommendationEngine.get(this)
         connecting = StreamingService.forCode(intent.getStringExtra(EXTRA_CONNECT).orEmpty())
         buildLayout()
@@ -83,15 +91,15 @@ class BrowserActivity : Activity() {
 
     private fun buildLayout() {
         address = EditText(this).apply {
-            hint = "Search or type an address"
-            setHintTextColor(RecsUi.MUTED)
-            setTextColor(Color.WHITE)
+            hint = strings.browserHint
+            setHintTextColor(pal.muted)
+            setTextColor(pal.text)
             textSize = 14f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            background = RecsUi.focusable(Color.rgb(35, 41, 54), Color.rgb(46, 58, 72), dp(20).toFloat())
+            background = RecsUi.focusable(pal.surface, pal.surfaceFocus, dp(20).toFloat())
             setPadding(dp(18), dp(8), dp(18), dp(8))
             setOnEditorActionListener { _, _, _ ->
                 BrowserAddress.resolve(text.toString())?.let(::open)
@@ -103,16 +111,16 @@ class BrowserActivity : Activity() {
         }
         bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.rgb(16, 20, 28))
+            setBackgroundColor(pal.panel)
             setPadding(dp(20), dp(7), dp(20), dp(7))
-            addView(icon("←", "Back") { if (!goBack()) finish() }, RecsUi.wrap(end = dp(6)))
-            addView(icon("↻", "Reload") { web?.reload() }, RecsUi.wrap(end = dp(10)))
+            addView(icon("←", strings.back) { if (!goBack()) finish() }, RecsUi.wrap(end = dp(6)))
+            addView(icon("↻", strings.browserReload) { web?.reload() }, RecsUi.wrap(end = dp(10)))
             addView(address, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(10) })
-            addView(icon("Start", "Start page") { showStart() }, RecsUi.wrap(end = dp(6)))
-            addView(icon("Close", "Close browser") { finish() })
+            addView(icon(strings.navHome, strings.navHome) { showStart() }, RecsUi.wrap(end = dp(6)))
+            addView(icon(strings.close, strings.close) { finish() })
         }
         progress = View(this).apply {
-            setBackgroundColor(RecsUi.ACCENT)
+            setBackgroundColor(pal.accent)
             pivotX = 0f
             scaleX = 0f
         }
@@ -122,11 +130,11 @@ class BrowserActivity : Activity() {
             addView(startPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cursor, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        importText = RecsUi.text(this, "", 13f, Color.WHITE)
-        importButton = RecsUi.button(this, "Import history", primary = true) { startImport() }
+        importText = RecsUi.text(this, "", 13f, pal.text)
+        importButton = RecsUi.button(this, if (strings.language.code == "fr") "Importer" else "Import history", primary = true) { startImport() }
         importBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.rgb(22, 28, 38))
+            setBackgroundColor(pal.panel)
             setPadding(dp(24), dp(10), dp(24), dp(10))
             addView(importText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(16) })
             addView(importButton)
@@ -140,7 +148,7 @@ class BrowserActivity : Activity() {
             addView(importBar)
         }
         root = FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(13, 16, 22))
+            setBackgroundColor(pal.bg)
             addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
     }
@@ -155,13 +163,21 @@ class BrowserActivity : Activity() {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(48), dp(34), dp(48), dp(34))
-            addView(RecsUi.text(context, "Where to?", 26f, Color.WHITE, bold = true))
+            addView(RecsUi.text(context, if (strings.language.code == "fr") "Où aller ?" else "Where to?", 26f, pal.text, bold = true))
             val note = when {
                 !PicWebView.canDetect() -> "This projector's web engine is too old to notice what you watch here."
-                engine.browserDetection -> "Movies and series you watch here are added to your taste profile."
-                else -> "Watch detection is off. Turn it on in Settings, Taste & Watching."
+                engine.browserDetection -> if (strings.language.code == "fr") {
+                    "Les films et séries regardés ici enrichissent vos recommandations."
+                } else {
+                    "Movies and series you watch here are added to your taste profile."
+                }
+                else -> if (strings.language.code == "fr") {
+                    "La détection est désactivée dans Paramètres → Goûts & Visionnage."
+                } else {
+                    "Watch detection is off. Turn it on in Settings, Taste & Watching."
+                }
             }
-            addView(RecsUi.text(context, note, 13f, RecsUi.MUTED).apply { setPadding(0, dp(4), 0, dp(18)) })
+            addView(RecsUi.text(context, note, 13f, pal.muted).apply { setPadding(0, dp(4), 0, dp(18)) })
         }
         val installed = engine.installedServices().keys
         val sites = StreamingService.entries.sortedByDescending { it in installed }.take(SERVICE_TILES).map { it.label to it.web } +

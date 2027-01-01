@@ -104,7 +104,8 @@ class AppRepository(
         }
 
         BuiltinApps.find(packageName)?.let { spec ->
-            val visual = AppVisual(drawable = originalIcon, isBanner = false, dominantColor = spec.brandColor)
+            val cardColor = if (isLightTheme) blendWithWhite(spec.brandColor, 0.78f) else spec.brandColor
+            val visual = AppVisual(drawable = originalIcon, isBanner = false, dominantColor = cardColor)
             visualCache.put(cacheKey, visual)
             return visual
         }
@@ -118,11 +119,12 @@ class AppRepository(
         }
 
         val visual = if (banner != null) {
-            AppVisual(drawable = banner, isBanner = true, dominantColor = Color.rgb(24, 30, 42))
+            AppVisual(drawable = banner, isBanner = true, dominantColor = if (isLightTheme) Color.rgb(230, 236, 245) else Color.rgb(24, 30, 42))
         } else {
             val isWide = originalIcon != null && originalIcon.intrinsicWidth > 0 && originalIcon.intrinsicHeight > 0 &&
                 originalIcon.intrinsicWidth > (originalIcon.intrinsicHeight * 1.35f)
-            val domColor = if (!isWide && originalIcon != null) sampleDominantBrandColor(originalIcon) else Color.rgb(28, 34, 48)
+            val baseColor = if (!isWide && originalIcon != null) sampleDominantBrandColor(originalIcon) else Color.rgb(28, 34, 48)
+            val domColor = if (isLightTheme && !isWide) blendWithWhite(baseColor, 0.80f) else baseColor
             AppVisual(drawable = originalIcon, isBanner = isWide, dominantColor = domColor)
         }
         visualCache.put(cacheKey, visual)
@@ -131,6 +133,14 @@ class AppRepository(
 
     fun evictVisualCache() {
         visualCache.evictAll()
+    }
+
+    private fun blendWithWhite(color: Int, whiteWeight: Float): Int {
+        val inv = 1f - whiteWeight
+        val r = (Color.red(color) * inv + 255f * whiteWeight).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * inv + 255f * whiteWeight).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * inv + 255f * whiteWeight).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 
     private fun sampleDominantBrandColor(drawable: Drawable): Int {

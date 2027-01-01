@@ -34,6 +34,7 @@ class LiquidDropHudView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
 
     var cleanMatteMode: Boolean = false
+    var lightTheme: Boolean = false
 
     private var iconText = "🔊"
     private var labelText = "Volume"
@@ -87,12 +88,17 @@ class LiquidDropHudView @JvmOverloads constructor(
         visibility = GONE
     }
 
-    fun showVolume(percent: Int, muted: Boolean) {
+    fun showVolume(percent: Int, muted: Boolean, labelOverride: String? = null) {
         val clamped = percent.coerceIn(0, 100)
         isMuted = muted || clamped == 0
         iconText = if (isMuted) "🔇" else "🔊"
-        labelText = if (isMuted) "Muted" else "Volume"
-        accentColor = if (isMuted) Color.rgb(248, 113, 113) else Color.rgb(142, 225, 198)
+        labelText = labelOverride ?: if (isMuted) "Muted" else "Volume"
+        accentColor = when {
+            isMuted && lightTheme -> Color.rgb(220, 38, 38)
+            isMuted -> Color.rgb(248, 113, 113)
+            lightTheme -> Color.rgb(13, 148, 136)
+            else -> Color.rgb(142, 225, 198)
+        }
         trigger(clamped)
     }
 
@@ -101,7 +107,7 @@ class LiquidDropHudView @JvmOverloads constructor(
         isMuted = false
         iconText = "☀"
         labelText = label
-        accentColor = Color.rgb(253, 224, 71)
+        accentColor = if (lightTheme) Color.rgb(217, 119, 6) else Color.rgb(253, 224, 71)
         trigger(clamped)
     }
 
@@ -214,7 +220,20 @@ class LiquidDropHudView @JvmOverloads constructor(
         if (cleanMatteMode) {
             val matteAlpha = (255 * clamped).toInt().coerceIn(0, 255)
             bodyPaint.shader = null
-            bodyPaint.color = Color.argb(matteAlpha, 24, 30, 40)
+            bodyPaint.color = if (lightTheme) {
+                Color.argb(matteAlpha, 255, 255, 255)
+            } else {
+                Color.argb(matteAlpha, 24, 30, 40)
+            }
+        } else if (lightTheme) {
+            val bgTopAlpha = (232 * clamped).toInt().coerceIn(0, 240)
+            val bgBotAlpha = (244 * clamped).toInt().coerceIn(0, 250)
+            bodyPaint.shader = LinearGradient(
+                0f, max(0f, pillTop), 0f, max(1f, pillBottom),
+                Color.argb(bgTopAlpha, 255, 255, 255),
+                Color.argb(bgBotAlpha, 236, 242, 250),
+                Shader.TileMode.CLAMP
+            )
         } else {
             val bgTopAlpha = (205 * clamped).toInt().coerceIn(0, 215)
             val bgBotAlpha = (232 * clamped).toInt().coerceIn(0, 238)
@@ -270,10 +289,10 @@ class LiquidDropHudView @JvmOverloads constructor(
 
         // Outer glass / matte rim
         rimPaint.strokeWidth = if (cleanMatteMode) 1.2f * density else 1.4f * density
-        rimPaint.color = if (cleanMatteMode) {
-            Color.argb((255 * clamped).toInt(), 46, 58, 72)
-        } else {
-            Color.argb((115 * clamped).toInt(), 255, 255, 255)
+        rimPaint.color = when {
+            lightTheme -> Color.argb((220 * clamped).toInt(), 203, 213, 225)
+            cleanMatteMode -> Color.argb((255 * clamped).toInt(), 46, 58, 72)
+            else -> Color.argb((115 * clamped).toInt(), 255, 255, 255)
         }
         canvas.drawRoundRect(pillRect, corner, corner, rimPaint)
 
@@ -283,6 +302,7 @@ class LiquidDropHudView @JvmOverloads constructor(
         val a = (255 * contentAlpha).toInt().coerceIn(0, 255)
 
         val cy = pillRect.centerY()
+        iconPaint.color = if (lightTheme) Color.rgb(15, 23, 42) else Color.WHITE
         iconPaint.alpha = a
         val iconBaseline = cy - (iconPaint.descent() + iconPaint.ascent()) * 0.5f
         canvas.drawText(iconText, pillLeft + 26f * density, iconBaseline, iconPaint)
@@ -291,13 +311,15 @@ class LiquidDropHudView @JvmOverloads constructor(
         val barRight = pillRight - 46f * density
         val barW = max(20f * density, barRight - barLeft)
 
-        labelPaint.alpha = (220 * contentAlpha).toInt()
+        labelPaint.color = if (lightTheme) Color.rgb(71, 85, 105) else Color.argb(215, 226, 232, 240)
+        labelPaint.alpha = (225 * contentAlpha).toInt()
         canvas.drawText(labelText, barLeft, cy - 5f * density, labelPaint)
 
         val trackH = 6f * density
         val trackTop = cy + 3f * density
         trackRect.set(barLeft, trackTop, barLeft + barW, trackTop + trackH)
-        trackPaint.alpha = (80 * contentAlpha).toInt()
+        trackPaint.color = if (lightTheme) Color.rgb(203, 213, 225) else Color.WHITE
+        trackPaint.alpha = if (lightTheme) (210 * contentAlpha).toInt() else (80 * contentAlpha).toInt()
         canvas.drawRoundRect(trackRect, trackH * 0.5f, trackH * 0.5f, trackPaint)
 
         val pct = (displayedPercent / 100f).coerceIn(0f, 1f)
@@ -307,6 +329,7 @@ class LiquidDropHudView @JvmOverloads constructor(
             canvas.drawRoundRect(fillRect, trackH * 0.5f, trackH * 0.5f, fillPaint)
         }
 
+        valuePaint.color = if (lightTheme) Color.rgb(15, 23, 42) else Color.WHITE
         valuePaint.alpha = a
         val valText = "${displayedPercent.toInt().coerceIn(0, 100)}%"
         val valBaseline = cy - (valuePaint.descent() + valuePaint.ascent()) * 0.5f
