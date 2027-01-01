@@ -50,6 +50,14 @@ class ParallaxDepthView @JvmOverloads constructor(
         }
 
     var maxShiftPx: Float = 28f
+    var baseOverscanScale: Float = 1.0f
+        set(value) {
+            val clamped = value.coerceIn(1.0f, 1.35f)
+            if (field != clamped) {
+                field = clamped
+                invalidate()
+            }
+        }
 
     private val drawMatrix = Matrix()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -59,9 +67,12 @@ class ParallaxDepthView @JvmOverloads constructor(
     }
 
     fun setLayers(background: Bitmap?, foreground: Bitmap?) {
+        val bgChanged = backgroundBitmap !== background
         val fgChanged = foregroundBitmap !== foreground
         backgroundBitmap = background
-        if (fgChanged) {
+        if (bgChanged && foreground == null) {
+            foregroundBitmap = null
+        } else if (fgChanged) {
             val hadNone = foregroundBitmap == null && foreground != null
             foregroundBitmap = foreground
             if (hadNone && depthEffectEnabled) {
@@ -136,7 +147,7 @@ class ParallaxDepthView @JvmOverloads constructor(
         if (viewW <= 0f || viewH <= 0f) return
 
         val overscan = if (parallaxEnabled) maxShiftPx * 2.2f else 0f
-        val scale = max((viewW + overscan) / bitmap.width, (viewH + overscan) / bitmap.height)
+        val scale = max((viewW + overscan) / bitmap.width, (viewH + overscan) / bitmap.height) * baseOverscanScale
         val scaledW = bitmap.width * scale
         val scaledH = bitmap.height * scale
 

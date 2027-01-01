@@ -19,13 +19,11 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <ImageView
-                android:id="@+id/imgHomeBackdrop"
+            <com.projector.launcher.ui.ParallaxDepthView
+                android:id="@+id/depthHomeBackdrop"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:alpha="0.88"
-                android:contentDescription="@null"
-                android:scaleType="centerCrop" />
+                android:alpha="0.88" />
 
             <View
                 android:layout_width="match_parent"
@@ -45,6 +43,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="38dp"
                 android:background="#5810141C"
+                android:elevation="8dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="28dp">
@@ -92,10 +91,12 @@
 
             <!-- Main Header Row: Big Clock (left) + Real Liquid Glass Nav Rail (right) -->
             <LinearLayout
+                android:id="@+id/homeHeaderRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clipChildren="false"
                 android:clipToPadding="false"
+                android:elevation="8dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="28dp"
@@ -196,13 +197,14 @@
                 </com.example.liquidglass.LiquidGlassView>
             </LinearLayout>
 
-            <!-- Dynamic Tab Content Frame -->
+            <!-- Dynamic Tab Content Frame (clips scrolled content cleanly below topbar) -->
             <FrameLayout
+                android:id="@+id/tabContentFrame"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:clipChildren="false"
-                android:clipToPadding="false"
+                android:clipChildren="true"
+                android:clipToPadding="true"
                 android:paddingHorizontal="28dp"
                 android:paddingBottom="14dp">
 
@@ -211,8 +213,8 @@
                     android:id="@+id/paneHome"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
+                    android:clipChildren="true"
+                    android:clipToPadding="true"
                     android:fillViewport="true"
                     android:scrollbars="none">
 
@@ -222,7 +224,9 @@
                         android:clipChildren="false"
                         android:clipToPadding="false"
                         android:orientation="vertical"
-                        android:paddingBottom="18dp">
+                        android:paddingHorizontal="8dp"
+                        android:paddingTop="14dp"
+                        android:paddingBottom="20dp">
 
                         <!-- Section 1: Recommended Shows -->
                         <TextView
@@ -305,7 +309,7 @@
                     </LinearLayout>
                 </ScrollView>
 
-                <!-- APPS TAB: All Installed Apps Grid -->
+                <!-- APPS TAB: Category Filter Pills + Full-Bleed App Logo Grid -->
                 <LinearLayout
                     android:id="@+id/paneApps"
                     android:layout_width="match_parent"
@@ -317,11 +321,25 @@
                         android:id="@+id/txtAppsHeader"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="8dp"
                         android:text="installed apps · long-press to pin"
                         android:textColor="#CBD5E1"
-                        android:textSize="14sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/appsFilterRow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvApps"

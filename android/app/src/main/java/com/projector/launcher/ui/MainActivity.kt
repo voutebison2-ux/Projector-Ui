@@ -7,23 +7,29 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -31,6 +37,7 @@ import com.example.liquidglass.GlassMaterial
 import com.example.liquidglass.LiquidGlassView
 import com.projector.launcher.BuildConfig
 import com.projector.launcher.R
+import com.projector.launcher.core.AppCategory
 import com.projector.launcher.core.AppEntry
 import com.projector.launcher.core.BtDeviceItem
 import com.projector.launcher.core.LauncherState
@@ -92,6 +99,16 @@ class MainActivity : Activity() {
     private enum class HomeTab { HOME, APPS, HDMI, SETTINGS }
     private enum class EditorTab { IMAGE, DEPTH, POSITION, STYLE }
     private enum class SettingsCategory { DISPLAY_LOCK, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES, DEBUG_LIMITS }
+    private enum class AppFilter(val label: String, val category: AppCategory?) {
+        ALL("All", null),
+        PINNED("Pinned", null),
+        STREAMING("Streaming", AppCategory.STREAMING),
+        MEDIA("Media", AppCategory.MEDIA),
+        MIRRORING("Mirroring", AppCategory.MIRRORING),
+        HDMI("HDMI", AppCategory.HDMI),
+        UTILITY("Utility", AppCategory.UTILITY),
+        OTHER("Other", AppCategory.OTHER)
+    }
 
     private lateinit var engine: ProjectorEngine
     private lateinit var perfMonitor: RealtimePerfMonitor
@@ -100,7 +117,9 @@ class MainActivity : Activity() {
     private lateinit var homeContainer: View
     private lateinit var homeBackdropLayer: View
     private lateinit var lockWallpaperHost: View
-    private lateinit var imgHomeBackdrop: ImageView
+    private lateinit var depthHomeBackdrop: ParallaxDepthView
+    private lateinit var paneHomeScroll: ScrollView
+    private lateinit var appsFilterRow: LinearLayout
     private lateinit var txtClock: TextView
     private lateinit var txtVersion: TextView
     private lateinit var txtPerfHud: TextView
@@ -194,7 +213,16 @@ class MainActivity : Activity() {
     private var latestRollbacks: List<ReleaseInfo> = emptyList()
     private var latestUpdateMessage: String = "Current: PIC v${BuildConfig.VERSION_NAME} (Big.Release.Fix)"
     private var animatedDepthJob: Job? = null
+    private var homeBackdropDriftJob: Job? = null
     private var dynamicHomeGlassCards: MutableList<LiquidGlassView> = mutableListOf()
+    private val seriesBackdropCutouts = mutableMapOf<String, Bitmap>()
+    private var activeAppFilter: AppFilter = AppFilter.ALL
+    private var latestAllApps: List<AppEntry> = emptyList()
+    private var homeBaseParallaxX = 0f
+    private var homeScrollParallaxY = 0f
+    private var homeHoverParallaxX = 0f
+    private var homeHoverParallaxY = 0f
+    private val homeDriftStartMs = SystemClock.uptimeMillis()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -259,7 +287,31 @@ class MainActivity : Activity() {
         homeContainer = findViewById(R.id.homeContainer)
         homeBackdropLayer = findViewById(R.id.homeBackdropLayer)
         lockWallpaperHost = findViewById(R.id.lockWallpaperHost)
-        imgHomeBackdrop = findViewById(R.id.imgHomeBackdrop)
+        depthHomeBackdrop = findViewById(R.id.depthHomeBackdrop)
+        paneHomeScroll = findViewById(R.id.paneHome)
+        appsFilterRow = findViewById(R.id.appsFilterRow)
+
+        // Slightly enlarged 3D depth backdrop behind Home & Liquid Glass.
+        depthHomeBackdrop.depthEffectEnabled = true
+        depthHomeBackdrop.parallaxEnabled = true
+        depthHomeBackdrop.baseOverscanScale = 1.10f
+        depthHomeBackdrop.maxShiftPx = 34f
+
+        paneHomeScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            homeScrollParallaxY = -(scrollY / 500f).coerceIn(0f, 0.65f)
+            applyHomeBackdropParallax(0f, 0f)
+        }
+        homeContainer.setOnGenericMotionListener { v, event ->
+            if (event.action == MotionEvent.ACTION_HOVER_MOVE &&
+                engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
+                v.width > 0 && v.height > 0
+            ) {
+                homeHoverParallaxX = (((event.x / v.width) - 0.5f) * 0.7f).coerceIn(-0.45f, 0.45f)
+                homeHoverParallaxY = (((event.y / v.height) - 0.5f) * 0.5f).coerceIn(-0.35f, 0.35f)
+                applyHomeBackdropParallax(0f, 0f)
+            }
+            false
+        }
         txtClock = findViewById(R.id.txtClock)
         txtVersion = findViewById(R.id.txtVersion)
         txtPerfHud = findViewById(R.id.txtPerfHud)
@@ -451,6 +503,9 @@ class MainActivity : Activity() {
         if (stage == LockStage.CLOCK) {
             animatedLockWallpaper.setActive(true)
             engine.proximity.startMonitoring()
+            stopHomeBackdropDrift()
+        } else if (stage == LockStage.UNLOCKED && currentTab == HomeTab.HOME) {
+            startHomeBackdropDrift()
         }
     }
 
@@ -459,6 +514,7 @@ class MainActivity : Activity() {
         engine.pauseIdleTimer()
         engine.proximity.stopMonitoring()
         animatedDepthJob?.cancel()
+        stopHomeBackdropDrift()
         animatedLockWallpaper.setActive(false)
         animatedLockForeground.running = false
         super.onPause()
@@ -758,6 +814,13 @@ class MainActivity : Activity() {
             renderSettingsCategory()
             glassSettingsSidebar.invalidate()
             glassSettingsDetail.invalidate()
+        } else if (selected == HomeTab.APPS) {
+            renderAppsFilterBar(latestAllApps)
+        }
+        if (selected == HomeTab.HOME && engine.lockScreen.state.value.stage == LockStage.UNLOCKED) {
+            startHomeBackdropDrift()
+        } else {
+            stopHomeBackdropDrift()
         }
         glassNavRail.invalidate()
     }
@@ -1449,6 +1512,9 @@ class MainActivity : Activity() {
 
     private fun loadSeriesBackdrop(item: ShowCardItem) {
         activeBackdropQuery = item.query
+        homeBaseParallaxX = ((item.rank - 3) / 2.5f).coerceIn(-0.8f, 0.8f)
+        applyHomeBackdropParallax(0f, 0f)
+
         uiScope.launch {
             val info = engine.seriesArtwork.fetchInfo(item.query) ?: return@launch
             if (isDestroyed || activeBackdropQuery != item.query) return@launch
@@ -1465,10 +1531,11 @@ class MainActivity : Activity() {
             val backdrop = engine.seriesArtwork.fetchBackdrop(item.query, bgUrl) ?: return@launch
             if (isDestroyed || activeBackdropQuery != item.query) return@launch
 
-            imgHomeBackdrop.animate().cancel()
-            imgHomeBackdrop.alpha = 0.30f
-            imgHomeBackdrop.setImageBitmap(backdrop)
-            imgHomeBackdrop.animate()
+            val cachedCutout = seriesBackdropCutouts[item.query]?.takeIf { !it.isRecycled }
+            depthHomeBackdrop.animate().cancel()
+            depthHomeBackdrop.alpha = 0.30f
+            depthHomeBackdrop.setLayers(backdrop, cachedCutout)
+            depthHomeBackdrop.animate()
                 .alpha(0.88f)
                 .setDuration(380)
                 .setUpdateListener {
@@ -1479,7 +1546,56 @@ class MainActivity : Activity() {
                     }
                 }
                 .start()
+
+            if (cachedCutout == null) {
+                val fgCutout = withContext(Dispatchers.Default) {
+                    val depthMap = engine.depthEstimator.estimate(backdrop)
+                    DepthLayerCompositor.createForegroundCutout(
+                        source = backdrop,
+                        depthMap = depthMap,
+                        threshold = 0.44f,
+                        feather = 0.14f
+                    )
+                }
+                if (isDestroyed) {
+                    if (!fgCutout.isRecycled) fgCutout.recycle()
+                    return@launch
+                }
+                if (seriesBackdropCutouts.size >= 5) {
+                    val firstKey = seriesBackdropCutouts.keys.first()
+                    seriesBackdropCutouts.remove(firstKey)?.takeIf { !it.isRecycled }?.recycle()
+                }
+                seriesBackdropCutouts[item.query] = fgCutout
+                if (activeBackdropQuery == item.query) {
+                    depthHomeBackdrop.setLayers(backdrop, fgCutout)
+                }
+            }
         }
+    }
+
+    private fun applyHomeBackdropParallax(driftX: Float, driftY: Float) {
+        val x = (homeBaseParallaxX + homeHoverParallaxX + driftX).coerceIn(-1f, 1f)
+        val y = (homeScrollParallaxY + homeHoverParallaxY + driftY).coerceIn(-1f, 1f)
+        depthHomeBackdrop.setParallaxInput(x, y)
+    }
+
+    private fun startHomeBackdropDrift() {
+        if (homeBackdropDriftJob?.isActive == true) return
+        homeBackdropDriftJob = uiScope.launch {
+            while (isActive) {
+                val t = (SystemClock.uptimeMillis() - homeDriftStartMs) * 0.001f
+                val driftX = sin(t * 0.42f) * 0.28f
+                val driftY = cos(t * 0.31f) * 0.16f
+                applyHomeBackdropParallax(driftX, driftY)
+                glassNavRail.invalidate()
+                delay(maxOf(33L, engine.debugLimits.value.frameMinIntervalMs()))
+            }
+        }
+    }
+
+    private fun stopHomeBackdropDrift() {
+        homeBackdropDriftJob?.cancel()
+        homeBackdropDriftJob = null
     }
 
     private fun updateThresholdLabel(threshold: Float) {
@@ -1618,8 +1734,8 @@ class MainActivity : Activity() {
         val sleepPart = if (sleepState.isActive) "  ·  Sleep: ${sleepState.formattedRemaining}" else ""
         txtStatus.text = "$wifiLabel  ·  $btLabel  ·  Vol: ${status.volumePercent}%$sleepPart"
 
-        txtAppsHeader.text = "installed apps (${state.apps.size}) · long-press to pin"
-        appsAdapter.submitList(state.apps)
+        latestAllApps = state.apps
+        renderAppsFilterBar(state.apps)
         mostUsedAdapter.submitList(state.mostUsedApps)
 
         rebuildHomeHdmiRow(state)
@@ -1628,6 +1744,63 @@ class MainActivity : Activity() {
             audioVolumeBar.progress = status.volumePercent
             txtSettingsSubtitle.text = "Master media volume: ${status.volumePercent}%"
         }
+    }
+
+    private fun filterApps(apps: List<AppEntry>, filter: AppFilter): List<AppEntry> = when (filter) {
+        AppFilter.ALL -> apps
+        AppFilter.PINNED -> apps.filter { it.isPinned }
+        else -> apps.filter { it.category == filter.category }
+    }
+
+    private fun renderAppsFilterBar(apps: List<AppEntry>) {
+        val d = resources.displayMetrics.density
+        appsFilterRow.removeAllViews()
+
+        val visibleFilters = AppFilter.entries.filter { filter ->
+            when (filter) {
+                AppFilter.ALL -> true
+                AppFilter.PINNED -> apps.any { it.isPinned }
+                else -> apps.any { it.category == filter.category }
+            }
+        }
+        if (activeAppFilter !in visibleFilters) {
+            activeAppFilter = AppFilter.ALL
+        }
+
+        for (filter in visibleFilters) {
+            val count = filterApps(apps, filter).size
+            val active = filter == activeAppFilter
+            val pill = TextView(this).apply {
+                text = if (filter == AppFilter.ALL) "All ($count)" else "${filter.label} ($count)"
+                textSize = 12f
+                setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (active) Color.rgb(14, 16, 20) else Color.rgb(226, 232, 240))
+                setBackgroundResource(if (active) R.drawable.nav_tab_active_bg else R.drawable.settings_row_bg)
+                isClickable = true
+                isFocusable = true
+                gravity = Gravity.CENTER
+                setPadding((14 * d).toInt(), (7 * d).toInt(), (14 * d).toInt(), (7 * d).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = (8 * d).toInt()
+                }
+                setOnFocusChangeListener { v, focused ->
+                    FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+                }
+                setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 0.7f)
+                    activeAppFilter = filter
+                    renderAppsFilterBar(latestAllApps)
+                }
+            }
+            appsFilterRow.addView(pill)
+        }
+
+        val filtered = filterApps(apps, activeAppFilter)
+        txtAppsHeader.text = "${activeAppFilter.label.lowercase(Locale.ROOT)} (${filtered.size}) · long-press to pin"
+        appsAdapter.submitList(filtered)
     }
 
     private fun rebuildHomeHdmiRow(state: LauncherState) {
@@ -1854,6 +2027,7 @@ class MainActivity : Activity() {
 
         when (lockState.stage) {
             LockStage.CLOCK -> {
+                stopHomeBackdropDrift()
                 engine.loadActiveWallpaper(forceReload = false)
                 engine.lockMedia.refresh()
                 engine.proximity.startMonitoring()
@@ -1878,6 +2052,7 @@ class MainActivity : Activity() {
             }
 
             LockStage.PIN_PAD -> {
+                stopHomeBackdropDrift()
                 animatedLockWallpaper.setActive(false)
                 animatedLockForeground.running = false
                 animatedDepthJob?.cancel()
@@ -1927,12 +2102,16 @@ class MainActivity : Activity() {
                 if (prev == LockStage.CLOCK || prev == LockStage.PIN_PAD) {
                     ScreenTransitionAnimator.animateUnlockToHome(
                         lockClockOverlay, lockPinOverlay, glassUnlockCard, homeContainer, glassNavRail
-                    ) { navTabs[currentTab]?.requestFocus() }
+                    ) {
+                        navTabs[currentTab]?.requestFocus()
+                        if (currentTab == HomeTab.HOME) startHomeBackdropDrift()
+                    }
                 } else {
                     homeContainer.visibility = View.VISIBLE
                     lockClockOverlay.visibility = View.GONE
                     lockPinOverlay.visibility = View.GONE
                     navTabs[currentTab]?.requestFocus()
+                    if (currentTab == HomeTab.HOME) startHomeBackdropDrift()
                 }
             }
         }
@@ -1964,12 +2143,15 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         animatedDepthJob?.cancel()
+        stopHomeBackdropDrift()
         uiScope.cancel()
         perfMonitor.stop()
         animatedLockForeground.running = false
         animatedLockWallpaper.releaseAll()
         engine.shutdown()
         depthPreviewBitmap?.takeIf { !it.isRecycled }?.recycle()
+        seriesBackdropCutouts.values.forEach { if (!it.isRecycled) it.recycle() }
+        seriesBackdropCutouts.clear()
         posterBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
         posterBitmaps.clear()
         wallpaperThumbs.values.forEach { if (!it.isRecycled) it.recycle() }
@@ -2118,7 +2300,17 @@ class MainActivity : Activity() {
         class AppViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
             private val imgIcon: ImageView = itemView.findViewById(R.id.imgAppIcon)
             private val txtLabel: TextView = itemView.findViewById(R.id.txtAppLabel)
-            private val txtCategory: TextView = itemView.findViewById(R.id.txtAppCategory)
+            private val txtPinBadge: TextView? = itemView.findViewById(R.id.txtAppPinBadge)
+
+            init {
+                val radiusPx = 16f * itemView.resources.displayMetrics.density
+                itemView.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                    }
+                }
+                itemView.clipToOutline = true
+            }
 
             fun bind(
                 entry: AppEntry,
@@ -2126,12 +2318,8 @@ class MainActivity : Activity() {
                 onClick: (AppEntry) -> Unit,
                 onLongClick: (AppEntry) -> Unit
             ) {
-                txtLabel.text = if (entry.isPinned) "★ ${entry.label}" else entry.label
-                txtCategory.text = when {
-                    entry.launchCount > 0 -> "${entry.launchCount}× · ${entry.category.name}"
-                    entry.isPinned -> "PINNED · ${entry.category.name}"
-                    else -> entry.category.name
-                }
+                txtLabel.text = entry.label
+                txtPinBadge?.visibility = if (entry.isPinned) View.VISIBLE else View.GONE
                 val icon = iconProvider(entry.packageName)
                 if (icon != null) {
                     imgIcon.setImageDrawable(icon)
@@ -2141,10 +2329,10 @@ class MainActivity : Activity() {
                     imgIcon.visibility = View.INVISIBLE
                 }
                 itemView.setOnFocusChangeListener { v, focused ->
-                    FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+                    FluidViewPhysics.springScale(v, if (focused) 1.07f else 1.0f, if (focused) 0.8f else 0f)
                 }
                 itemView.setOnClickListener { v ->
-                    FluidViewPhysics.kickEnergy(v, 0.8f)
+                    FluidViewPhysics.kickEnergy(v, 0.85f)
                     onClick(entry)
                 }
                 itemView.setOnLongClickListener {
