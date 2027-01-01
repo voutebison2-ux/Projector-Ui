@@ -96,7 +96,14 @@ function Invoke-Adb {
     }
     $fullArgs += $AdbArgs
 
-    $output = & $adb @fullArgs 2>&1
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $rawOutput = & $adb @fullArgs 2>&1
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    $output = @($rawOutput | ForEach-Object { $_.ToString() })
     if ($LASTEXITCODE -ne 0) {
         $cmdText = ($fullArgs -join ' ')
         throw "adb $cmdText failed (exit $LASTEXITCODE): $($output -join [Environment]::NewLine)"

@@ -71,5 +71,5 @@ foreach ($stockLauncher in @('com.google.android.tvlauncher', 'com.google.androi
 }
 
 Write-Host "Launching com.projector.launcher/.ui.MainActivity..." -ForegroundColor Cyan
-Invoke-Adb -Serial $target -AdbArgs @('shell', 'am', 'start', '-n', 'com.projector.launcher/.ui.MainActivity') | Write-Host
+Invoke-Adb -Serial $target -AdbArgs @('shell', 'am', 'start', '-S', '-n', 'com.projector.launcher/.ui.MainActivity') | Write-Host
 Write-Host "Deploy complete." -ForegroundColor Green
