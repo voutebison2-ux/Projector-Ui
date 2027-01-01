@@ -449,6 +449,20 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/setCatPicture"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:layout_marginBottom="4dp"
+                                android:background="@drawable/nav_tab_idle_bg"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Picture &amp; Color"
+                                android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
+
+                            <TextView
                                 android:id="@+id/setCatSecurity"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"

@@ -55,6 +55,10 @@ import com.projector.launcher.core.ShowCatalog
 import com.projector.launcher.core.WallpaperMediaType
 import com.projector.launcher.core.WallpaperOption
 import com.projector.launcher.core.WifiNetworkItem
+import com.projector.launcher.core.color.ColorManager
+import com.projector.launcher.core.color.ColorMath
+import com.projector.launcher.core.color.ColorService
+import com.projector.launcher.core.color.RoomMode
 import com.projector.launcher.core.depth.DepthLayerCompositor
 import com.projector.launcher.core.depth.DetachedDepthLayers
 import com.projector.launcher.core.lock.ClockAnchor
@@ -107,7 +111,7 @@ class MainActivity : Activity() {
 
     private enum class HomeTab { HOME, APPS, HDMI, SETTINGS }
     private enum class EditorTab { IMAGE, DEPTH, POSITION, STYLE }
-    private enum class SettingsCategory { DISPLAY_LOCK, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES, DEBUG_LIMITS }
+    private enum class SettingsCategory { DISPLAY_LOCK, PICTURE_COLOR, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES, DEBUG_LIMITS }
     private enum class AppFilter(val label: String, val category: AppCategory?) {
         ALL("All", null),
         PINNED("Pinned", null),
@@ -120,6 +124,7 @@ class MainActivity : Activity() {
     }
 
     private lateinit var engine: ProjectorEngine
+    private lateinit var color: ColorManager
     private lateinit var perfMonitor: RealtimePerfMonitor
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -256,6 +261,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         engine = ProjectorEngine(this)
+        color = ColorManager.get(this)
         perfMonitor = RealtimePerfMonitor(this)
 
         bindViews()
@@ -307,6 +313,13 @@ class MainActivity : Activity() {
             }
         }
         uiScope.launch { perfMonitor.snapshot.collectLatest { renderPerf(it) } }
+        ColorLayer.attach(rootFrame, uiScope, color)
+        uiScope.launch {
+            color.status.collectLatest {
+                ColorService.update(this@MainActivity, run = it.systemWide && it.calibrated && it.enabled)
+                if (isSettingsShowing(SettingsCategory.PICTURE_COLOR)) renderSettingsCategory()
+            }
+        }
         uiScope.launch { engine.networkBt.wifiSummary.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
         uiScope.launch { engine.networkBt.wifiNetworks.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
         uiScope.launch { engine.networkBt.btStatus.collectLatest { if (isSettingsShowing(SettingsCategory.BLUETOOTH)) renderSettingsCategory() } }
@@ -447,6 +460,7 @@ class MainActivity : Activity() {
         )
         setCats = mapOf(
             SettingsCategory.DISPLAY_LOCK to findViewById(R.id.setCatDisplay),
+            SettingsCategory.PICTURE_COLOR to findViewById(R.id.setCatPicture),
             SettingsCategory.SECURITY_PROXIMITY to findViewById(R.id.setCatSecurity),
             SettingsCategory.WIFI to findViewById(R.id.setCatWifi),
             SettingsCategory.BLUETOOTH to findViewById(R.id.setCatBluetooth),
@@ -1241,6 +1255,8 @@ class MainActivity : Activity() {
                 )
             }
 
+            SettingsCategory.PICTURE_COLOR -> renderPictureSettings()
+
             SettingsCategory.SECURITY_PROXIMITY -> {
                 txtSettingsTitle.text = "Security & Proximity"
                 txtSettingsSubtitle.text = "Choose PIN, Pattern Dots, or None — plus Bluetooth phone auto-unlock"
@@ -1588,6 +1604,61 @@ class MainActivity : Activity() {
             }
         }
         glassSettingsDetail.invalidate()
+    }
+
+    private fun renderPictureSettings() {
+        val status = color.status.value
+        txtSettingsTitle.text = "Picture & Color"
+        txtSettingsSubtitle.text = "Calibrate your projector for its wall and room"
+
+        fun row(title: String, subtitle: String, badge: String, onClick: () -> Unit) {
+            settingsRowsContainer.addView(createSettingRow(title, subtitle, badge, onClick))
+        }
+
+        row(
+            "Calibrate Colors",
+            "Guided tests for white, shadows, highlights and color",
+            if (status.calibrated) "Redo" else "Start"
+        ) { openCalibration(roomOnly = false) }
+        if (!status.calibrated) return
+
+        row("Calibrated Color", "Turn off to compare with the original picture", if (status.enabled) "On" else "Off") {
+            color.setEnabled(!status.enabled)
+        }
+        val source = when {
+            status.roomMode != RoomMode.AUTO -> "Fixed. Choose Auto to follow the room"
+            status.hasLightSensor -> "Follows the room with the light sensor"
+            else -> "Follows daylight, based on your room measurements"
+        }
+        row("Room Light", source, status.roomMode.label) { color.cycleRoomMode() }
+        row(
+            "Measure Room Again",
+            "Measure once by day and once at night to improve Auto",
+            String.format(Locale.ROOT, "%.0f%%", status.room * 100f)
+        ) { openCalibration(roomOnly = true) }
+        row(
+            "Color in All Apps",
+            if (status.systemWide) "Movies, apps and the launcher are all corrected"
+            else "Needs root. Only this launcher is corrected now",
+            if (status.systemWide) "Active" else "Launcher only"
+        ) {
+            if (!status.systemWide) showToast("Connect a PC and run tools/enable-system-color.ps1")
+        }
+        if (!status.systemWide) {
+            val gains = ColorMath.whiteGains(color.profile.warmth, color.profile.tint).map { (it * 100).roundToInt() }
+            row(
+                "White Balance for Other Apps",
+                "If your projector's own menu has RGB gain, enter these, then calibrate again",
+                "R ${gains[0]}  G ${gains[1]}  B ${gains[2]}"
+            ) { openSettingsOrToast(SettingsTarget.DISPLAY_KEYSTONE, "Projector display settings") }
+        }
+    }
+
+    private fun openCalibration(roomOnly: Boolean) {
+        returningFromExternalApp = true
+        startActivity(
+            Intent(this, CalibrationActivity::class.java).putExtra(CalibrationActivity.EXTRA_ROOM_ONLY, roomOnly)
+        )
     }
 
     private fun createSettingRow(title: String, subtitle: String, badge: String, onClick: () -> Unit): View {

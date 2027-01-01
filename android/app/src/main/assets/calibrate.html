@@ -60,6 +60,8 @@ async function call(path, method = "POST") {
     const r = await fetch(base + "/" + path, {method});
     if (!r.ok) throw new Error(r.status);
     render(await r.json());
+    // The projector applies a button press just after it answers.
+    if (method === "POST") setTimeout(() => call("state", "GET"), 120);
   } catch (e) {
     $("message").textContent = "Lost the projector. Check that calibration is still open.";
   }
