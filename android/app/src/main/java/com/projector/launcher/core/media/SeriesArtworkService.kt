@@ -71,6 +71,15 @@ class SeriesArtworkService {
         backdropCache.evictAll()
     }
 
+    fun setCacheLimit(maxItems: Int) {
+        val infoMax = maxItems.coerceIn(2, 24)
+        val posterMax = (maxItems / 2).coerceIn(2, 10)
+        val bgMax = (maxItems / 4).coerceIn(1, 5)
+        infoCache.trimToSize(infoMax)
+        posterCache.trimToSize(posterMax)
+        backdropCache.trimToSize(bgMax)
+    }
+
     private suspend fun downloadBitmapSampled(url: String, reqW: Int, reqH: Int): Bitmap? {
         return withContext(Dispatchers.IO) {
             var conn: HttpURLConnection? = null

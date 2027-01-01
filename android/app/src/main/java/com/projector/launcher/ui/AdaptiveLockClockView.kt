@@ -1,10 +1,17 @@
 package com.projector.launcher.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -18,14 +25,15 @@ import com.projector.launcher.core.lock.ClockDepthMode
 import com.projector.launcher.core.lock.ClockFont
 import com.projector.launcher.core.lock.ClockLayout
 import com.projector.launcher.core.lock.LockClockStyle
+import kotlin.math.max
 
 /**
- * Renders the customizable One UI + Apple hybrid Lock Screen clock:
- * - Supports Horizontal (`21:50`) and Stacked (`21` over `50`) layouts
- * - Supports Anchor presets + free X/Y offset + scale
- * - Supports 4 fonts (`Bold`, `Serif`, `Thin`, `Mono`) & 6 colors (including `Adaptive` & `Liquid Glass`)
- * - In [ClockDepthMode.STRETCH], scans the live [DepthMap] downward under each digit and stretches
- *   each digit organically until it touches the foreground subject contour (Samsung One UI style!).
+ * Customizable One UI + Apple hybrid Lock Screen clock with **real refracting Liquid Glass**:
+ * - In [ClockColorPreset.LIQUID_GLASS], clips each stretched glyph path to sample a magnified
+ *   (1.14x) slice of the live wallpaper/animated frame behind it, adds subtle RGB chromatic
+ *   dispersion fringing, a vertical luminous glass sheen, and a dual-tone specular bevel stroke.
+ * - Sits cleanly BETWEEN the background wallpaper and the foreground depth cutout / animated
+ *   foreground objects when [ClockDepthMode.BEHIND] is enabled.
  */
 class AdaptiveLockClockView @JvmOverloads constructor(
     context: Context,
@@ -83,28 +91,79 @@ class AdaptiveLockClockView @JvmOverloads constructor(
             }
         }
 
+    var backdropBitmap: Bitmap? = null
+        set(value) {
+            field = value
+            if (clockStyle.colorPreset == ClockColorPreset.LIQUID_GLASS) {
+                invalidate()
+            }
+        }
+
+    var glassRefractionScale: Float = 1.16f
+    var glassDispersionPx: Float = 2.6f * resources.displayMetrics.density
+
     private val density = resources.displayMetrics.density
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        setShadowLayer(16f, 0f, 5f, Color.argb(115, 0, 0, 0))
+        setShadowLayer(18f, 0f, 6f, Color.argb(120, 0, 0, 0))
     }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val shadowPathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(54, 0, 0, 0)
+        setShadowLayer(22f, 0f, 8f, Color.argb(135, 0, 0, 0))
+    }
+    private val bevelStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f * density
+        strokeWidth = 2.6f * density
         strokeJoin = Paint.Join.ROUND
-        color = Color.argb(235, 255, 255, 255)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * density
+        color = Color.argb(150, 255, 255, 255)
+    }
+    private val glassFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val redFringePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        alpha = 68
+        colorFilter = ColorMatrixColorFilter(
+            ColorMatrix(
+                floatArrayOf(
+                    1.15f, 0f, 0f, 0f, 20f,
+                    0f, 0.25f, 0f, 0f, 0f,
+                    0f, 0f, 0.25f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
+    }
+    private val cyanFringePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        alpha = 68
+        colorFilter = ColorMatrixColorFilter(
+            ColorMatrix(
+                floatArrayOf(
+                    0.2f, 0f, 0f, 0f, 0f,
+                    0f, 0.95f, 0f, 0f, 12f,
+                    0f, 0f, 1.2f, 0f, 24f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
     }
     private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(235, 255, 255, 255)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setShadowLayer(10f, 0f, 3f, Color.argb(115, 0, 0, 0))
+        setShadowLayer(12f, 0f, 4f, Color.argb(135, 0, 0, 0))
     }
-    private val bounds = Rect()
+
+    private val glyphPath = Path()
+    private val glyphBounds = RectF()
+    private val drawMatrix = Matrix()
     private val charStr = CharArray(1)
     private val charStretchSprings = Array(8) { FluidSpring.water(1.0f) }
     private var lastFrameMs = 0L
-    private var animRunning = false
 
     init {
         applyFontAndColor()
@@ -118,12 +177,11 @@ class AdaptiveLockClockView @JvmOverloads constructor(
             ClockFont.MONO -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
         textPaint.typeface = tf
-        strokePaint.typeface = tf
 
         when (clockStyle.colorPreset) {
             ClockColorPreset.ADAPTIVE -> textPaint.color = adaptiveAccentColor
             ClockColorPreset.WHITE -> textPaint.color = Color.WHITE
-            ClockColorPreset.LIQUID_GLASS -> textPaint.color = Color.argb(118, 255, 255, 255)
+            ClockColorPreset.LIQUID_GLASS -> textPaint.color = Color.argb(190, 255, 255, 255)
             ClockColorPreset.WARM_GOLD -> textPaint.color = Color.rgb(255, 214, 140)
             ClockColorPreset.ICE_BLUE -> textPaint.color = Color.rgb(176, 224, 255)
             ClockColorPreset.OBSIDIAN -> textPaint.color = Color.rgb(22, 26, 36)
@@ -132,7 +190,7 @@ class AdaptiveLockClockView @JvmOverloads constructor(
         if (clockStyle.colorPreset == ClockColorPreset.OBSIDIAN) {
             textPaint.setShadowLayer(14f, 0f, 4f, Color.argb(90, 255, 255, 255))
         } else {
-            textPaint.setShadowLayer(18f, 0f, 6f, Color.argb(115, 0, 0, 0))
+            textPaint.setShadowLayer(18f, 0f, 6f, Color.argb(120, 0, 0, 0))
         }
     }
 
@@ -142,10 +200,9 @@ class AdaptiveLockClockView @JvmOverloads constructor(
         val viewH = height.toFloat()
         if (viewW <= 0f || viewH <= 0f) return
 
-        val baseSize = viewH * (if (clockStyle.layout == ClockLayout.STACKED) 0.21f else 0.24f)
+        val baseSize = viewH * (if (clockStyle.layout == ClockLayout.STACKED) 0.22f else 0.25f)
         val textSize = baseSize * clockStyle.scale
         textPaint.textSize = textSize
-        strokePaint.textSize = textSize
         datePaint.textSize = (viewH * 0.036f * clockStyle.scale).coerceIn(14f * density, 38f * density)
 
         val anchorX = when (clockStyle.anchor) {
@@ -167,7 +224,7 @@ class AdaptiveLockClockView @JvmOverloads constructor(
             datePaint.color = if (clockStyle.colorPreset == ClockColorPreset.OBSIDIAN) {
                 Color.argb(230, 22, 26, 36)
             } else {
-                Color.argb(230, 255, 255, 255)
+                Color.argb(235, 255, 255, 255)
             }
             canvas.drawText(dateText, cx, topY - (10f * density), datePaint)
         }
@@ -254,9 +311,10 @@ class AdaptiveLockClockView @JvmOverloads constructor(
 
             canvas.save()
             canvas.scale(1f, stretchY, cursorX + charW * 0.5f, topY)
-            canvas.drawText(charStr, 0, 1, cursorX, baselineLocal, textPaint)
             if (isGlass) {
-                canvas.drawText(charStr, 0, 1, cursorX, baselineLocal, strokePaint)
+                drawLiquidGlassGlyph(canvas, cursorX, baselineLocal, charW, glyphHeight, viewW, viewH)
+            } else {
+                canvas.drawText(charStr, 0, 1, cursorX, baselineLocal, textPaint)
             }
             canvas.restore()
 
@@ -264,10 +322,101 @@ class AdaptiveLockClockView @JvmOverloads constructor(
         }
 
         if (anyMoving) {
-            animRunning = true
             postInvalidateOnAnimation()
-        } else {
-            animRunning = false
         }
+    }
+
+    private fun drawLiquidGlassGlyph(
+        canvas: Canvas,
+        cursorX: Float,
+        baselineY: Float,
+        charW: Float,
+        glyphH: Float,
+        viewW: Float,
+        viewH: Float
+    ) {
+        textPaint.getTextPath(charStr, 0, 1, cursorX, baselineY, glyphPath)
+        glyphPath.computeBounds(glyphBounds, true)
+        if (glyphBounds.isEmpty) return
+
+        // Soft drop shadow behind glass glyph for contrast.
+        canvas.drawPath(glyphPath, shadowPathPaint)
+
+        // Clip inside exact glyph outline for real backdrop refraction + dispersion + caustic sheen.
+        canvas.save()
+        canvas.clipPath(glyphPath)
+
+        val bg = backdropBitmap
+        if (bg != null && !bg.isRecycled) {
+            val baseScale = max(viewW / bg.width, viewH / bg.height)
+            val lensScale = baseScale * glassRefractionScale
+            val cx = glyphBounds.centerX()
+            val cy = glyphBounds.centerY()
+            val disp = glassDispersionPx
+
+            // Center refracted sample (magnified inside the glass glyph).
+            drawRefractedBackdrop(canvas, bg, lensScale, viewW, viewH, cx, cy, 0f, bitmapPaint)
+            // Subtle spectral RGB dispersion fringes at opposite edges.
+            drawRefractedBackdrop(canvas, bg, lensScale * 1.015f, viewW, viewH, cx, cy, -disp, redFringePaint)
+            drawRefractedBackdrop(canvas, bg, lensScale * 1.015f, viewW, viewH, cx, cy, disp, cyanFringePaint)
+        }
+
+        // Translucent frosted glass vertical caustic gradient.
+        glassFillPaint.shader = LinearGradient(
+            glyphBounds.left, glyphBounds.top,
+            glyphBounds.right, glyphBounds.bottom,
+            intArrayOf(
+                Color.argb(122, 255, 255, 255),
+                Color.argb(38, 224, 240, 255),
+                Color.argb(26, 200, 228, 255),
+                Color.argb(92, 212, 236, 255)
+            ),
+            floatArrayOf(0f, 0.34f, 0.68f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(glyphBounds, glassFillPaint)
+
+        // Crisp inner specular hairline.
+        canvas.drawPath(glyphPath, innerRimPaint)
+        canvas.restore()
+
+        // Dual-tone outer specular bevel stroke (ice-white top-left -> transparent -> pearl bottom-right).
+        bevelStrokePaint.shader = LinearGradient(
+            glyphBounds.left, glyphBounds.top,
+            glyphBounds.right, glyphBounds.bottom,
+            intArrayOf(
+                Color.argb(245, 255, 255, 255),
+                Color.argb(95, 195, 230, 255),
+                Color.argb(60, 255, 255, 255),
+                Color.argb(225, 214, 238, 255)
+            ),
+            floatArrayOf(0f, 0.35f, 0.65f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(glyphPath, bevelStrokePaint)
+    }
+
+    private fun drawRefractedBackdrop(
+        canvas: Canvas,
+        bg: Bitmap,
+        scale: Float,
+        viewW: Float,
+        viewH: Float,
+        pivotX: Float,
+        pivotY: Float,
+        shiftX: Float,
+        paint: Paint
+    ) {
+        val scaledW = bg.width * scale
+        val scaledH = bg.height * scale
+        val tx = (viewW - scaledW) * 0.5f + shiftX
+        val ty = (viewH - scaledH) * 0.5f
+        val extraPivotShiftX = (pivotX - viewW * 0.5f) * -0.06f
+        val extraPivotShiftY = (pivotY - viewH * 0.5f) * -0.06f
+
+        drawMatrix.reset()
+        drawMatrix.setScale(scale, scale)
+        drawMatrix.postTranslate(tx + extraPivotShiftX, ty + extraPivotShiftY)
+        canvas.drawBitmap(bg, drawMatrix, paint)
     }
 }

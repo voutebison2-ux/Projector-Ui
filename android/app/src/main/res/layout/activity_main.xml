@@ -23,7 +23,7 @@
                 android:id="@+id/imgHomeBackdrop"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:alpha="0.62"
+                android:alpha="0.88"
                 android:contentDescription="@null"
                 android:scaleType="centerCrop" />
 
@@ -44,7 +44,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="38dp"
-                android:background="#A6181C24"
+                android:background="#5810141C"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="28dp">
@@ -466,6 +466,7 @@
                                 android:id="@+id/setCatUpdates"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"
+                                android:layout_marginBottom="4dp"
                                 android:background="@drawable/nav_tab_idle_bg"
                                 android:clickable="true"
                                 android:focusable="true"
@@ -473,6 +474,19 @@
                                 android:paddingHorizontal="14dp"
                                 android:text="Updates &amp; About"
                                 android:textColor="#F1F5F9"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/setCatDebug"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:background="@drawable/nav_tab_idle_bg"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:paddingHorizontal="14dp"
+                                android:text="Debug &amp; Limits"
+                                android:textColor="#8EE1C6"
                                 android:textSize="13sp" />
                         </LinearLayout>
                     </com.example.liquidglass.LiquidGlassView>
@@ -633,6 +647,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
             </com.projector.launcher.ui.ParallaxDepthView>
+
+            <!-- Moving foreground objects for animated wallpapers sweep IN FRONT of the clock -->
+            <com.projector.launcher.ui.AnimatedForegroundView
+                android:id="@+id/animatedLockForeground"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
         </FrameLayout>
 
         <!-- Optional grayscale depth-map overlay -->

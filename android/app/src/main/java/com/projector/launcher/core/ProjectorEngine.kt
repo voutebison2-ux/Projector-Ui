@@ -19,6 +19,8 @@ import com.projector.launcher.core.lock.LockScreenController
 import com.projector.launcher.core.lock.PhoneProximityController
 import com.projector.launcher.core.media.LockMediaController
 import com.projector.launcher.core.media.SeriesArtworkService
+import com.projector.launcher.core.perf.DebugLimitsConfig
+import com.projector.launcher.core.perf.DebugLimitsStore
 import com.projector.launcher.core.perf.IdleProcessingScheduler
 import com.projector.launcher.core.perf.PosterDepthPipeline
 import com.projector.launcher.core.perf.ProcessingPriority
@@ -57,7 +59,11 @@ class ProjectorEngine(context: Context) {
     val networkBt = InAppNetworkBluetoothController(appContext).apply {
         onDeviceRssi = { addr, rssi -> proximity.onRssiReading(addr, rssi) }
     }
-    val scheduler = IdleProcessingScheduler(idleQuietWindowMs = 350L)
+    val debugLimitsStore = DebugLimitsStore(appContext)
+    private val _debugLimits = MutableStateFlow(debugLimitsStore.load())
+    val debugLimits: StateFlow<DebugLimitsConfig> = _debugLimits.asStateFlow()
+
+    val scheduler = IdleProcessingScheduler(idleQuietWindowMs = _debugLimits.value.schedulerQuietWindowMs())
     val depthCache = DepthCache(appContext)
     val depthEstimator = HeuristicDepthEstimator()
     val posterPipeline = PosterDepthPipeline(
@@ -151,6 +157,34 @@ class ProjectorEngine(context: Context) {
         lockScreen.lockNow()
     }
 
+    fun updateDebugLimits(transform: (DebugLimitsConfig) -> DebugLimitsConfig) {
+        val prev = _debugLimits.value
+        val next = transform(prev)
+        _debugLimits.value = next
+        debugLimitsStore.save(next)
+        scheduler.setQuietWindowMs(next.schedulerQuietWindowMs())
+        seriesArtwork.setCacheLimit(next.maxArtworkCacheCount())
+        if (next.ramLimitMb > 0 && next.ramLimitMb != prev.ramLimitMb) {
+            launcher.trimMemory()
+            sceneBackdrop.trimMemory()
+            if (next.ramLimitMb <= 128) {
+                seriesArtwork.trimMemory()
+            }
+            System.gc()
+        }
+        if (next.maxWallpaperWidth() != prev.maxWallpaperWidth()) {
+            loadActiveWallpaper(forceReload = true)
+        }
+    }
+
+    fun applyGaimoo1GbSimulation() {
+        updateDebugLimits { DebugLimitsConfig.gaimoo1GbSimulation() }
+    }
+
+    fun resetDebugLimits() {
+        updateDebugLimits { DebugLimitsConfig() }
+    }
+
     fun updateClockStyle(transform: (LockClockStyle) -> LockClockStyle) {
         val next = transform(_clockStyle.value)
         _clockStyle.value = next
@@ -172,12 +206,14 @@ class ProjectorEngine(context: Context) {
             currentScene.foregroundCutout != null
         if (alreadyReady) return
 
+        val maxW = _debugLimits.value.maxWallpaperWidth()
+        val maxH = (maxW * 9) / 16
         val bmp = if (!forceReload && currentScene.backgroundId == option.id &&
             currentScene.wallpaper != null && !currentScene.wallpaper.isRecycled
         ) {
             currentScene.wallpaper
         } else {
-            wallpapers.loadBitmap(option)
+            wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
         }
         sceneBackdrop.setActiveScene(
             backgroundId = option.id,
@@ -190,7 +226,9 @@ class ProjectorEngine(context: Context) {
 
     fun selectWallpaper(option: WallpaperOption) {
         wallpapers.setActiveOption(option)
-        val bmp = wallpapers.loadBitmap(option)
+        val maxW = _debugLimits.value.maxWallpaperWidth()
+        val maxH = (maxW * 9) / 16
+        val bmp = wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
         sceneBackdrop.setActiveScene(
             backgroundId = option.id,
             wallpaper = bmp,

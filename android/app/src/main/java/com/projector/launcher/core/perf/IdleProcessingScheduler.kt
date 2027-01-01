@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class IdleProcessingScheduler(
-    private val idleQuietWindowMs: Long = 350L,
+    @Volatile private var idleQuietWindowMs: Long = 350L,
     workerDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) }
@@ -45,6 +45,10 @@ class IdleProcessingScheduler(
 
     fun notifyUserInteraction() {
         lastInteractionMs.set(nowMs())
+    }
+
+    fun setQuietWindowMs(ms: Long) {
+        idleQuietWindowMs = ms.coerceAtLeast(0L)
     }
 
     fun enqueue(

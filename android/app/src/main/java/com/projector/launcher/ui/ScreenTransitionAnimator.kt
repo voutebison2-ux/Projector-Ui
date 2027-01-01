@@ -5,14 +5,15 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 
 /**
- * Choreographed fluid transitions between Lock Screen, PIN/Pattern Unlock, Home, and Tabs.
- * Invalidates dynamic [com.example.liquidglass.LiquidGlassView] panels each frame so real-time
- * SDF refraction and dispersion flow smoothly throughout the motion.
+ * Bold, physical, unmistakable fluid transitions between Lock Screen, Unlock, Home, and Tabs.
+ * Zero home-screen bleed-through: `lockClockOverlay` stays opaque beneath `lockPinOverlay`
+ * until the fade completes, and `homeContainer` stays `INVISIBLE` whenever locked.
  */
 object ScreenTransitionAnimator {
 
-    private val decelerate = DecelerateInterpolator(2.1f)
-    private val overshoot = OvershootInterpolator(0.95f)
+    private val decelerate = DecelerateInterpolator(2.0f)
+    private val overshoot = OvershootInterpolator(1.32f)
+    private val softOvershoot = OvershootInterpolator(0.65f)
 
     fun animateClockToUnlock(
         lockClockOverlay: View,
@@ -25,39 +26,33 @@ object ScreenTransitionAnimator {
         val density = lockClockOverlay.resources.displayMetrics.density
         cancelAll(lockClockOverlay, clockContent, lockPinOverlay, glassUnlockCard, pinBackdrop)
 
+        // Keep lockClockOverlay opaque BEHIND lockPinOverlay so homeContainer can NEVER flash through.
+        lockClockOverlay.alpha = 1f
+        lockClockOverlay.visibility = View.VISIBLE
+
         lockPinOverlay.alpha = 0f
         lockPinOverlay.visibility = View.VISIBLE
         pinBackdrop.scaleX = 1.0f
         pinBackdrop.scaleY = 1.0f
 
-        glassUnlockCard.translationY = 82f * density
-        glassUnlockCard.scaleX = 0.90f
-        glassUnlockCard.scaleY = 0.90f
+        glassUnlockCard.translationY = 180f * density
+        glassUnlockCard.scaleX = 0.78f
+        glassUnlockCard.scaleY = 0.78f
         glassUnlockCard.alpha = 0f
 
         clockContent.animate()
-            .translationY(-56f * density)
+            .translationY(-120f * density)
+            .scaleX(0.82f)
+            .scaleY(0.82f)
             .alpha(0f)
-            .setDuration(220L)
+            .setDuration(300L)
             .setInterpolator(decelerate)
-            .start()
-
-        lockClockOverlay.animate()
-            .alpha(0f)
-            .setDuration(240L)
-            .setInterpolator(decelerate)
-            .withEndAction {
-                lockClockOverlay.visibility = View.GONE
-                lockClockOverlay.alpha = 1f
-                clockContent.translationY = 0f
-                clockContent.alpha = 1f
-            }
             .start()
 
         pinBackdrop.animate()
-            .scaleX(1.06f)
-            .scaleY(1.06f)
-            .setDuration(420L)
+            .scaleX(1.12f)
+            .scaleY(1.12f)
+            .setDuration(480L)
             .setInterpolator(decelerate)
             .setUpdateListener { glassUnlockCard.invalidate() }
             .start()
@@ -66,6 +61,13 @@ object ScreenTransitionAnimator {
             .alpha(1f)
             .setDuration(260L)
             .setInterpolator(decelerate)
+            .withEndAction {
+                lockClockOverlay.visibility = View.GONE
+                clockContent.translationY = 0f
+                clockContent.scaleX = 1f
+                clockContent.scaleY = 1f
+                clockContent.alpha = 1f
+            }
             .start()
 
         glassUnlockCard.animate()
@@ -73,7 +75,7 @@ object ScreenTransitionAnimator {
             .scaleX(1f)
             .scaleY(1f)
             .alpha(1f)
-            .setDuration(380L)
+            .setDuration(480L)
             .setInterpolator(overshoot)
             .setUpdateListener { glassUnlockCard.invalidate() }
             .withEndAction {
@@ -93,24 +95,27 @@ object ScreenTransitionAnimator {
         val density = lockClockOverlay.resources.displayMetrics.density
         cancelAll(lockClockOverlay, clockContent, lockPinOverlay, glassUnlockCard)
 
-        lockClockOverlay.alpha = 0f
+        // Show lockClockOverlay opaque underneath FIRST so homeContainer is never exposed.
+        lockClockOverlay.alpha = 1f
         lockClockOverlay.visibility = View.VISIBLE
-        clockContent.translationY = -36f * density
+        clockContent.translationY = -72f * density
+        clockContent.scaleX = 0.88f
+        clockContent.scaleY = 0.88f
         clockContent.alpha = 0f
 
         glassUnlockCard.animate()
-            .translationY(70f * density)
-            .scaleX(0.92f)
-            .scaleY(0.92f)
+            .translationY(140f * density)
+            .scaleX(0.84f)
+            .scaleY(0.84f)
             .alpha(0f)
-            .setDuration(240L)
+            .setDuration(280L)
             .setInterpolator(decelerate)
             .setUpdateListener { glassUnlockCard.invalidate() }
             .start()
 
         lockPinOverlay.animate()
             .alpha(0f)
-            .setDuration(240L)
+            .setDuration(280L)
             .setInterpolator(decelerate)
             .withEndAction {
                 lockPinOverlay.visibility = View.GONE
@@ -122,16 +127,12 @@ object ScreenTransitionAnimator {
             }
             .start()
 
-        lockClockOverlay.animate()
-            .alpha(1f)
-            .setDuration(260L)
-            .setInterpolator(decelerate)
-            .start()
-
         clockContent.animate()
             .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
             .alpha(1f)
-            .setDuration(320L)
+            .setDuration(400L)
             .setInterpolator(overshoot)
             .withEndAction { onShown() }
             .start()
@@ -156,27 +157,28 @@ object ScreenTransitionAnimator {
         if (glassUnlockCard != null) glassUnlockCard.animate().cancel()
 
         homeContainer.alpha = 0f
-        homeContainer.scaleX = 0.95f
-        homeContainer.scaleY = 0.95f
+        homeContainer.scaleX = 0.88f
+        homeContainer.scaleY = 0.88f
+        homeContainer.translationY = 48f * density
         homeContainer.visibility = View.VISIBLE
 
-        navGlass.translationY = -28f * density
+        navGlass.translationY = -42f * density
         navGlass.alpha = 0f
 
         if (activeOverlay != null) {
             if (activeOverlay === lockPinOverlay && glassUnlockCard != null) {
                 glassUnlockCard.animate()
-                    .scaleX(1.10f)
-                    .scaleY(1.10f)
+                    .scaleX(1.24f)
+                    .scaleY(1.24f)
                     .alpha(0f)
-                    .setDuration(280L)
+                    .setDuration(320L)
                     .setInterpolator(decelerate)
                     .setUpdateListener { glassUnlockCard.invalidate() }
                     .start()
             }
             activeOverlay.animate()
                 .alpha(0f)
-                .setDuration(300L)
+                .setDuration(360L)
                 .setInterpolator(decelerate)
                 .withEndAction {
                     lockClockOverlay.visibility = View.GONE
@@ -197,7 +199,8 @@ object ScreenTransitionAnimator {
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(360L)
+            .translationY(0f)
+            .setDuration(460L)
             .setInterpolator(decelerate)
             .setUpdateListener { navGlass.invalidate() }
             .withEndAction {
@@ -209,8 +212,8 @@ object ScreenTransitionAnimator {
         navGlass.animate()
             .translationY(0f)
             .alpha(1f)
-            .setStartDelay(60L)
-            .setDuration(320L)
+            .setStartDelay(80L)
+            .setDuration(420L)
             .setInterpolator(overshoot)
             .setUpdateListener { navGlass.invalidate() }
             .start()
@@ -226,30 +229,38 @@ object ScreenTransitionAnimator {
         lockPinOverlay.visibility = View.GONE
 
         lockClockOverlay.alpha = 0f
-        lockClockOverlay.scaleX = 1.04f
-        lockClockOverlay.scaleY = 1.04f
+        lockClockOverlay.scaleX = 1.08f
+        lockClockOverlay.scaleY = 1.08f
         lockClockOverlay.visibility = View.VISIBLE
 
         lockClockOverlay.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(340L)
+            .setDuration(380L)
             .setInterpolator(decelerate)
-            .withEndAction { onShown() }
+            .withEndAction {
+                homeContainer.visibility = View.INVISIBLE
+                onShown()
+            }
             .start()
     }
 
-    fun animateTabPaneIn(pane: View, glassToInvalidate: View? = null) {
+    fun animateTabPaneIn(pane: View, direction: Int = 1, glassToInvalidate: View? = null) {
+        val density = pane.resources.displayMetrics.density
         pane.animate().cancel()
         pane.alpha = 0f
-        pane.translationY = 16f
+        pane.translationX = direction * 76f * density
+        pane.scaleX = 0.95f
+        pane.scaleY = 0.95f
         pane.visibility = View.VISIBLE
         pane.animate()
             .alpha(1f)
-            .translationY(0f)
-            .setDuration(240L)
-            .setInterpolator(decelerate)
+            .translationX(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(320L)
+            .setInterpolator(softOvershoot)
             .setUpdateListener { glassToInvalidate?.invalidate() }
             .start()
     }

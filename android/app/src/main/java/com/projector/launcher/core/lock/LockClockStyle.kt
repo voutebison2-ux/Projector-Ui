@@ -40,7 +40,7 @@ data class LockClockStyle(
     val depthMode: ClockDepthMode = ClockDepthMode.BEHIND,
     val layout: ClockLayout = ClockLayout.HORIZONTAL,
     val font: ClockFont = ClockFont.BOLD,
-    val colorPreset: ClockColorPreset = ClockColorPreset.WHITE,
+    val colorPreset: ClockColorPreset = ClockColorPreset.LIQUID_GLASS,
     val anchor: ClockAnchor = ClockAnchor.TOP_CENTER,
     val offsetXNorm: Float = 0f,
     val offsetYNorm: Float = 0f,
@@ -54,11 +54,21 @@ class LockClockStyleStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): LockClockStyle {
+        val migrated = prefs.getBoolean(KEY_GLASS_DEFAULT_MIGRATED, false)
+        val colorPreset = if (!migrated) {
+            prefs.edit()
+                .putString(KEY_COLOR, ClockColorPreset.LIQUID_GLASS.name)
+                .putBoolean(KEY_GLASS_DEFAULT_MIGRATED, true)
+                .apply()
+            ClockColorPreset.LIQUID_GLASS
+        } else {
+            enumOrDefault(prefs.getString(KEY_COLOR, null), ClockColorPreset.LIQUID_GLASS)
+        }
         return LockClockStyle(
             depthMode = enumOrDefault(prefs.getString(KEY_DEPTH_MODE, null), ClockDepthMode.BEHIND),
             layout = enumOrDefault(prefs.getString(KEY_LAYOUT, null), ClockLayout.HORIZONTAL),
             font = enumOrDefault(prefs.getString(KEY_FONT, null), ClockFont.BOLD),
-            colorPreset = enumOrDefault(prefs.getString(KEY_COLOR, null), ClockColorPreset.WHITE),
+            colorPreset = colorPreset,
             anchor = enumOrDefault(prefs.getString(KEY_ANCHOR, null), ClockAnchor.TOP_CENTER),
             offsetXNorm = prefs.getFloat(KEY_OFFSET_X, 0f).coerceIn(-0.4f, 0.4f),
             offsetYNorm = prefs.getFloat(KEY_OFFSET_Y, 0f).coerceIn(-0.3f, 0.45f),
@@ -104,5 +114,6 @@ class LockClockStyleStore(context: Context) {
         private const val KEY_SCALE = "scale"
         private const val KEY_SHOW_DATE = "show_date"
         private const val KEY_SHOW_MEDIA_PLAYER = "show_media_player"
+        private const val KEY_GLASS_DEFAULT_MIGRATED = "glass_default_migrated_v2"
     }
 }

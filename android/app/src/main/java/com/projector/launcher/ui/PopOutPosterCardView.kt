@@ -50,7 +50,7 @@ class PopOutPosterCardView @JvmOverloads constructor(
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f * density
+        strokeWidth = 2.8f * density
         color = accentColor
     }
 
@@ -67,7 +67,7 @@ class PopOutPosterCardView @JvmOverloads constructor(
         val prev = openSpring.target
         openSpring.target = if (focused) 1f else 0f
         if (focused && prev == 0f) {
-            openSpring.addImpulse(2.0f)
+            openSpring.addImpulse(2.6f)
         }
         if (!focused) {
             nxSpring.target = 0f
@@ -112,19 +112,19 @@ class PopOutPosterCardView @JvmOverloads constructor(
         if (base != null && !base.isRecycled) {
             canvas.save()
             canvas.clipPath(clipPath)
-            val dx = -nx * 4.5f * density * open
-            val dy = -ny * 3.0f * density * open
-            val zoom = 1.0f + 0.07f * open
+            val dx = -nx * 7f * density * open
+            val dy = -ny * 5f * density * open
+            val zoom = 1.0f + 0.12f * open
             drawCenterCrop(canvas, base, dx, dy, zoom)
 
             if (open > 0.03f) {
-                val sheenShift = nx * w * 0.42f
+                val sheenShift = nx * w * 0.45f
                 sheenPaint.shader = LinearGradient(
                     -w * 0.4f + sheenShift, -h * 0.2f,
                     w * 0.9f + sheenShift, h * 0.7f,
                     intArrayOf(
                         Color.argb(0, 255, 255, 255),
-                        Color.argb((open * 58).toInt().coerceIn(0, 86), 235, 246, 255),
+                        Color.argb((open * 95).toInt().coerceIn(0, 130), 235, 246, 255),
                         Color.argb(0, 255, 255, 255)
                     ),
                     floatArrayOf(0.15f, 0.50f, 0.85f),
