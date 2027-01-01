@@ -11,7 +11,7 @@ import org.junit.Test
 class RecommendationTest {
 
     private fun title(n: Int, vararg genres: String, rating: Float? = 7f, director: String? = null) =
-        Title("tt$n", false, "Title $n", 2010, genres.toList(), directors = listOfNotNull(director), rating = rating)
+        Title("tt$n", false, "Title $n", 2010, genres.toList(), directors = listOfNotNull(director), rating = rating, popularity = 50f)
 
     private fun rated(t: Title, v: Verdict) = RatedTitle(t, v, 0)
 
@@ -20,6 +20,13 @@ class RecommendationTest {
         val m = TasteModel.train(emptyList())
         assertTrue(m.percent(title(1, "Drama", rating = 9f)) > m.percent(title(2, "Drama", rating = 5f)))
         assertEquals(50, m.percent(title(3, "Drama", rating = null)))
+    }
+
+    @Test
+    fun highScoresFromTinyAudiencesDoNotLead() {
+        val m = TasteModel.train(emptyList())
+        val obscure = title(1, "Drama", rating = 9.4f).copy(popularity = 0f)
+        assertTrue(m.percent(obscure) < m.percent(title(2, "Drama", rating = 8f)))
     }
 
     @Test

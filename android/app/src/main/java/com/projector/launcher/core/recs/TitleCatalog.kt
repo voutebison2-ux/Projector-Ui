@@ -52,6 +52,7 @@ object TitleJson {
             directors = strings(o, "director").take(2),
             country = text(o, "country")?.substringBefore(',')?.trim(),
             rating = text(o, "imdbRating")?.toFloatOrNull()?.takeIf { it > 0f },
+            popularity = (o.optJSONObject("popularities")?.optDouble("moviedb", 0.0) ?: 0.0).toFloat().coerceAtLeast(0f),
             poster = text(o, "poster")?.takeIf { it.startsWith("https://") },
             description = text(o, "description").orEmpty(),
             services = setOfNotNull(service)
@@ -75,6 +76,7 @@ object TitleJson {
         .put("director", JSONArray(t.directors))
         .put("country", t.country.orEmpty())
         .put("imdbRating", t.rating?.toString().orEmpty())
+        .put("popularities", JSONObject().put("moviedb", t.popularity.toDouble()))
         .put("poster", t.poster.orEmpty())
         .put("description", t.description)
         .put("services", JSONArray(t.services.toList()))
@@ -119,9 +121,11 @@ class TitleCatalog(private val cacheDir: File) {
         if (q.isEmpty()) return emptyList()
         val movies = fetch("$META/catalog/movie/top/search=$q.json")?.let { TitleJson.parseMetas(it) }.orEmpty()
         val series = fetch("$META/catalog/series/top/search=$q.json")?.let { TitleJson.parseMetas(it) }.orEmpty()
-        // Interleave, keeping each list's own relevance order.
+        // Exact names first, then both lists interleaved in their own relevance order.
+        val wanted = TitleMatcher.normalize(query)
         return (0 until maxOf(movies.size, series.size))
             .flatMap { listOfNotNull(movies.getOrNull(it), series.getOrNull(it)) }
+            .sortedByDescending { TitleMatcher.normalize(it.name) == wanted }
             .take(MAX_RESULTS)
     }
 

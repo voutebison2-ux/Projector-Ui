@@ -69,21 +69,24 @@ class WatchListenerService : NotificationListenerService() {
 
     private fun check() {
         for (c in controllers) {
-            if (c.packageName == packageName) continue
+            if (!isVideoApp(c.packageName)) continue
             val data = c.metadata ?: continue
             val state = c.playbackState ?: continue
             val texts = listOf(
                 data.getString(MediaMetadata.METADATA_KEY_TITLE),
                 data.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
                 data.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
-                data.getString(MediaMetadata.METADATA_KEY_ALBUM),
-                data.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                data.getString(MediaMetadata.METADATA_KEY_ALBUM)
             )
             val finished = trackers.getOrPut(c.packageName) { PlaybackTracker() }
                 .update(texts, positionOf(state), data.getLong(MediaMetadata.METADATA_KEY_DURATION))
             if (finished != null) RecommendationEngine.get(this).onFinished(finished)
         }
     }
+
+    /** Titles are looked up online, so only movie and series apps are considered. */
+    private fun isVideoApp(name: String) =
+        StreamingService.forPackage(name) != null || LIBRARY_APPS.any { name.startsWith(it) }
 
     private fun positionOf(state: PlaybackState): Long {
         if (state.state != PlaybackState.STATE_PLAYING) return state.position
@@ -92,6 +95,8 @@ class WatchListenerService : NotificationListenerService() {
     }
 
     companion object {
+        private val LIBRARY_APPS =
+            listOf("com.plexapp.", "org.jellyfin.", "org.xbmc.kodi", "org.videolan.vlc", "tv.emby.", "com.mb.android", "com.stremio.")
         private const val POLL_MS = 20_000L
     }
 }

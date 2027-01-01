@@ -23,6 +23,8 @@ data class Title(
     val directors: List<String> = emptyList(),
     val country: String? = null,
     val rating: Float? = null,
+    /** TMDB popularity; 0 when hardly anyone watches it. */
+    val popularity: Float = 0f,
     val poster: String? = null,
     val description: String = "",
     val services: Set<String> = emptySet()
@@ -87,7 +89,9 @@ class TasteModel private constructor(private val weights: Map<String, Double>, p
         }
 
         private fun baseline(t: Title): Double {
-            val p = (0.5 + ((t.rating ?: 6.5f) - 6.5f) * 0.12).coerceIn(0.12, 0.85)
+            // A 9.4 from a handful of fans says little, so small audiences pull the score to average.
+            val trust = t.popularity / (t.popularity + 8.0)
+            val p = (0.5 + ((t.rating ?: 6.5f) - 6.5f) * 0.12 * trust).coerceIn(0.12, 0.85)
             return ln(p / (1 - p))
         }
 

@@ -60,6 +60,7 @@ import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.color.ColorMath
 import com.projector.launcher.core.color.ColorService
 import com.projector.launcher.core.color.RoomMode
+import com.projector.launcher.core.recs.RecommendationEngine
 import com.projector.launcher.core.depth.DepthLayerCompositor
 import com.projector.launcher.core.depth.DetachedDepthLayers
 import com.projector.launcher.core.lock.ClockAnchor
@@ -126,6 +127,8 @@ class MainActivity : Activity() {
 
     private lateinit var engine: ProjectorEngine
     private lateinit var color: ColorManager
+    private lateinit var recommendations: RecommendationEngine
+    private var ratingDialog: RatingDialog? = null
     private lateinit var perfMonitor: RealtimePerfMonitor
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -269,6 +272,7 @@ class MainActivity : Activity() {
 
         engine = ProjectorEngine(this)
         color = ColorManager.get(this)
+        recommendations = RecommendationEngine.get(this)
         perfMonitor = RealtimePerfMonitor(this)
 
         bindViews()
@@ -321,6 +325,11 @@ class MainActivity : Activity() {
         }
         uiScope.launch { perfMonitor.snapshot.collectLatest { renderPerf(it) } }
         ColorLayer.attach(rootFrame, uiScope, color)
+        uiScope.launch {
+            engine.lockScreen.state.collectLatest {
+                if (it.stage == LockStage.UNLOCKED) askForRating() else ratingDialog?.dismiss()
+            }
+        }
         uiScope.launch {
             color.status.collectLatest {
                 ColorService.update(this@MainActivity, run = it.systemWide && it.calibrated && it.enabled)
@@ -790,6 +799,17 @@ class MainActivity : Activity() {
             returningFromExternalApp = false
             ScreenTransitionAnimator.animateAppCloseReturn(homeContainer, panes[currentTab], glassNavRail)
         }
+        recommendations.update { it.returned(System.currentTimeMillis()) }
+        uiScope.launch { askForRating() }
+    }
+
+    /** Asks about the last thing watched, once the home screen has settled. */
+    private suspend fun askForRating() {
+        delay(1_500)
+        val unlocked = engine.lockScreen.state.value.stage == LockStage.UNLOCKED
+        if (!unlocked || !hasWindowFocus() || isFinishing || ratingDialog?.isShowing == true) return
+        val question = recommendations.log.value.nextQuestion(System.currentTimeMillis()) ?: return
+        ratingDialog = RatingDialog(this, question.title, askedAfterWatching = true).also { it.show() }
     }
 
     override fun onPause() {
@@ -1011,7 +1031,10 @@ class MainActivity : Activity() {
             bindCard = showCardBinder,
             onFocused = { item -> loadSeriesBackdrop(item) },
             onClick = { item -> launchShow(item) },
-            onSeeAllClick = { showAllShowsOverlay() }
+            onSeeAllClick = {
+                returningFromExternalApp = true
+                startActivity(Intent(this, RecommendationsActivity::class.java))
+            }
         )
 
         findViewById<RecyclerView>(R.id.rvShows).apply {
@@ -2335,6 +2358,7 @@ class MainActivity : Activity() {
         }
         if (matchingApp != null && engine.launcher.launchApp(matchingApp.packageName)) {
             returningFromExternalApp = true
+            recommendations.onOpened(item.title)
             return
         }
         showToast("Opening ${item.title} (${item.meta})")
@@ -2880,6 +2904,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ratingDialog?.dismiss()
         animatedDepthJob?.cancel()
         stopHomeBackdropDrift()
         uiScope.cancel()
