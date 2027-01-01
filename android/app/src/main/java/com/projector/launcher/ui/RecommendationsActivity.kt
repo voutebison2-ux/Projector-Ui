@@ -186,7 +186,7 @@ class RecommendationsActivity : Activity() {
             add(Header(if (seen.any { it.fromEvidence }) "Probably watched. How were they?" else "Have you seen these?"))
             seen.forEach { s ->
                 val source = log.seen.firstOrNull { it.title.id == s.title.id }?.source
-                add(Card(s.title, "${s.percent}% seen", source?.let { "From $it" } ?: kindOf(s.title), seen = s))
+                add(Card(s.title, "${s.percent}% likely seen", source?.let { "From $it" } ?: kindOf(s.title), seen = s))
             }
         }
         if (matches.isNotEmpty()) {
