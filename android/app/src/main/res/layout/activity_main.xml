@@ -62,7 +62,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="v0.02.000"
+                    android:text="v1.00.001"
                     android:textColor="#B8C0D0"
                     android:textSize="11sp" />
 
@@ -120,13 +120,13 @@
                     android:id="@+id/glassNavRail"
                     android:layout_width="wrap_content"
                     android:layout_height="44dp"
-                    app:adaptiveTint="true"
+                    app:adaptiveTint="false"
                     app:bevelWidth="20dp"
                     app:cornerRadius="999dp"
                     app:dispersionStrength="0.14"
                     app:glassMaterial="regular"
-                    app:glassTint="#1C2434"
-                    app:glassTintStrength="0.34"
+                    app:glassTint="#080C14"
+                    app:glassTintStrength="0.38"
                     app:refractionHeight="14dp"
                     app:sensorHighlight="true">
 
@@ -162,8 +162,11 @@
                             android:gravity="center"
                             android:minWidth="68dp"
                             android:paddingHorizontal="16dp"
+                            android:shadowColor="#E0000000"
+                            android:shadowDy="1.5"
+                            android:shadowRadius="6"
                             android:text="Apps"
-                            android:textColor="#F1F5F9"
+                            android:textColor="#FFFFFF"
                             android:textSize="13sp" />
 
                         <TextView
@@ -176,8 +179,11 @@
                             android:gravity="center"
                             android:minWidth="68dp"
                             android:paddingHorizontal="16dp"
+                            android:shadowColor="#E0000000"
+                            android:shadowDy="1.5"
+                            android:shadowRadius="6"
                             android:text="HDMI"
-                            android:textColor="#F1F5F9"
+                            android:textColor="#FFFFFF"
                             android:textSize="13sp" />
 
                         <TextView
@@ -190,8 +196,11 @@
                             android:gravity="center"
                             android:minWidth="84dp"
                             android:paddingHorizontal="16dp"
+                            android:shadowColor="#E0000000"
+                            android:shadowDy="1.5"
+                            android:shadowRadius="6"
                             android:text="Settings"
-                            android:textColor="#F1F5F9"
+                            android:textColor="#FFFFFF"
                             android:textSize="13sp" />
                     </LinearLayout>
                 </com.example.liquidglass.LiquidGlassView>
@@ -382,12 +391,13 @@
                         android:layout_width="230dp"
                         android:layout_height="match_parent"
                         android:layout_marginEnd="16dp"
+                        app:adaptiveTint="false"
                         app:bevelWidth="22dp"
                         app:cornerRadius="22dp"
                         app:dispersionStrength="0.12"
                         app:glassMaterial="regular"
-                        app:glassTint="#101520"
-                        app:glassTintStrength="0.48"
+                        app:glassTint="#080C14"
+                        app:glassTintStrength="0.46"
                         app:refractionHeight="14dp"
                         app:sensorHighlight="true">
 
@@ -515,12 +525,13 @@
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
+                        app:adaptiveTint="false"
                         app:bevelWidth="22dp"
                         app:cornerRadius="22dp"
                         app:dispersionStrength="0.12"
                         app:glassMaterial="regular"
-                        app:glassTint="#0E131D"
-                        app:glassTintStrength="0.52"
+                        app:glassTint="#080C14"
+                        app:glassTintStrength="0.48"
                         app:refractionHeight="14dp"
                         app:sensorHighlight="true">
 
@@ -541,6 +552,9 @@
                                     android:id="@+id/txtSettingsTitle"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
+                                    android:shadowColor="#E0000000"
+                                    android:shadowDy="1.5"
+                                    android:shadowRadius="6"
                                     android:text="Display &amp; Lock"
                                     android:textColor="#FFFFFF"
                                     android:textSize="20sp"
@@ -552,8 +566,11 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:layout_marginBottom="14dp"
+                                    android:shadowColor="#E0000000"
+                                    android:shadowDy="1.5"
+                                    android:shadowRadius="6"
                                     android:text="Wallpaper, lock editor, media controls, dimmer &amp; sleep timer"
-                                    android:textColor="#A3B1C6"
+                                    android:textColor="#D0DAEA"
                                     android:textSize="12sp" />
 
                                 <!-- Inline Wi-Fi password connect bar (only shown inside Wi-Fi category) -->
@@ -692,12 +709,13 @@
             android:layout_gravity="start|top"
             android:layout_marginStart="22dp"
             android:layout_marginTop="16dp"
+            app:adaptiveTint="false"
             app:bevelWidth="16dp"
             app:cornerRadius="999dp"
             app:dispersionStrength="0.12"
             app:glassMaterial="regular"
-            app:glassTint="#0C111B"
-            app:glassTintStrength="0.38"
+            app:glassTint="#080C14"
+            app:glassTintStrength="0.40"
             app:refractionHeight="10dp"
             app:sensorHighlight="true">
 
@@ -707,8 +725,11 @@
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="7dp"
+                android:shadowColor="#E0000000"
+                android:shadowDy="1.5"
+                android:shadowRadius="6"
                 android:text="LIVE AGSL · --fps · CPU --% · Depth --ms"
-                android:textColor="#E2E8F0"
+                android:textColor="#FFFFFF"
                 android:textSize="11sp" />
         </com.example.liquidglass.LiquidGlassView>
 
@@ -721,12 +742,13 @@
             android:layout_marginTop="16dp"
             android:layout_marginEnd="22dp"
             android:visibility="gone"
+            app:adaptiveTint="false"
             app:bevelWidth="16dp"
             app:cornerRadius="999dp"
             app:dispersionStrength="0.12"
             app:glassMaterial="regular"
-            app:glassTint="#0C1924"
-            app:glassTintStrength="0.40"
+            app:glassTint="#08141E"
+            app:glassTintStrength="0.42"
             app:refractionHeight="10dp"
             app:sensorHighlight="true">
 
@@ -736,6 +758,9 @@
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="7dp"
+                android:shadowColor="#E0000000"
+                android:shadowDy="1.5"
+                android:shadowRadius="6"
                 android:text="Phone Proximity: Watching"
                 android:textColor="#8EE1C6"
                 android:textSize="11sp" />
@@ -749,12 +774,13 @@
             android:layout_gravity="start|bottom"
             android:layout_marginStart="24dp"
             android:layout_marginBottom="18dp"
+            app:adaptiveTint="false"
             app:bevelWidth="20dp"
             app:cornerRadius="24dp"
             app:dispersionStrength="0.14"
             app:glassMaterial="regular"
-            app:glassTint="#0D121C"
-            app:glassTintStrength="0.38"
+            app:glassTint="#080C14"
+            app:glassTintStrength="0.40"
             app:refractionHeight="14dp"
             app:sensorHighlight="true">
 
@@ -778,6 +804,9 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
+                        android:shadowColor="#E0000000"
+                        android:shadowDy="1.5"
+                        android:shadowRadius="6"
                         android:text="Media Controls"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
@@ -789,8 +818,11 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
+                        android:shadowColor="#E0000000"
+                        android:shadowDy="1.5"
+                        android:shadowRadius="6"
                         android:text="Ready · Play / Pause"
-                        android:textColor="#CBD5E1"
+                        android:textColor="#E2E8F0"
                         android:textSize="11sp" />
                 </LinearLayout>
 
@@ -852,12 +884,13 @@
             android:layout_gravity="end|bottom"
             android:layout_marginEnd="24dp"
             android:layout_marginBottom="18dp"
+            app:adaptiveTint="false"
             app:bevelWidth="18dp"
             app:cornerRadius="999dp"
             app:dispersionStrength="0.14"
             app:glassMaterial="regular"
-            app:glassTint="#0D121C"
-            app:glassTintStrength="0.34"
+            app:glassTint="#080C14"
+            app:glassTintStrength="0.40"
             app:refractionHeight="12dp"
             app:sensorHighlight="true">
 
@@ -877,6 +910,9 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:paddingHorizontal="16dp"
+                    android:shadowColor="#E0000000"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="6"
                     android:text="Customize"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
@@ -891,6 +927,9 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:paddingHorizontal="16dp"
+                    android:shadowColor="#E0000000"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="6"
                     android:text="Depth Map"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp" />
@@ -921,7 +960,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#44070A10" />
+            android:background="#78070A10" />
 
         <!-- Top handle pill (click or Back returns to Clock) -->
         <View
@@ -934,49 +973,43 @@
             android:clickable="true"
             android:focusable="true" />
 
-        <!-- Centered Real Liquid Glass Unlock Card -->
-        <com.example.liquidglass.LiquidGlassView
-            android:id="@+id/glassUnlockCard"
-            android:layout_width="wrap_content"
+        <!-- Clean borderless unlock content floating directly over the dimmed wallpaper -->
+        <LinearLayout
+            android:id="@+id/unlockContentContainer"
+            android:layout_width="320dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            app:bevelWidth="28dp"
-            app:cornerRadius="32dp"
-            app:dispersionStrength="0.16"
-            app:glassMaterial="regular"
-            app:glassTint="#101622"
-            app:glassTintStrength="0.26"
-            app:refractionHeight="20dp"
-            app:sensorHighlight="true">
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="14dp">
 
-            <LinearLayout
-                android:layout_width="320dp"
+            <TextView
+                android:id="@+id/txtPinValue"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:paddingHorizontal="24dp"
-                android:paddingTop="20dp"
-                android:paddingBottom="18dp">
+                android:layout_marginBottom="16dp"
+                android:letterSpacing="0.22"
+                android:shadowColor="#CC000000"
+                android:shadowDy="2"
+                android:shadowRadius="8"
+                android:text="••••"
+                android:textColor="#FFFFFF"
+                android:textSize="36sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/txtPinValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.22"
-                    android:text="••••"
-                    android:textColor="#FFFFFF"
-                    android:textSize="34sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txtPinHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:layout_marginBottom="14dp"
-                    android:text="Enter PIN (default 1111)"
-                    android:textColor="#E2E8F0"
-                    android:textSize="12sp" />
+            <TextView
+                android:id="@+id/txtPinHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-8dp"
+                android:layout_marginBottom="12dp"
+                android:shadowColor="#CC000000"
+                android:shadowDy="1.5"
+                android:shadowRadius="6"
+                android:textColor="#FCA5A5"
+                android:textSize="12sp"
+                android:visibility="gone" />
 
                 <!-- PIN Keypad Container -->
                 <GridLayout
@@ -1217,8 +1250,7 @@
                     android:text="Switch to Pattern Dots"
                     android:textColor="#E2E8F0"
                     android:textSize="11sp" />
-            </LinearLayout>
-        </com.example.liquidglass.LiquidGlassView>
+        </LinearLayout>
     </FrameLayout>
 
     <!-- ================================================================ -->
@@ -1238,12 +1270,13 @@
             android:layout_gravity="bottom"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="14dp"
+            app:adaptiveTint="false"
             app:bevelWidth="24dp"
             app:cornerRadius="26dp"
             app:dispersionStrength="0.14"
             app:glassMaterial="regular"
-            app:glassTint="#0E121B"
-            app:glassTintStrength="0.52"
+            app:glassTint="#080C14"
+            app:glassTintStrength="0.50"
             app:refractionHeight="16dp"
             app:sensorHighlight="true">
 

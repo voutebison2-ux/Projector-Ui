@@ -138,7 +138,7 @@ class MainActivity : Activity() {
     private lateinit var glassProximityBadge: LiquidGlassView
     private lateinit var glassLockMedia: LiquidGlassView
     private lateinit var glassLockActions: LiquidGlassView
-    private lateinit var glassUnlockCard: LiquidGlassView
+    private lateinit var unlockContentContainer: View
     private lateinit var glassEditorDock: LiquidGlassView
 
     // Settings 2-pane UI
@@ -218,6 +218,7 @@ class MainActivity : Activity() {
     private val seriesBackdropCutouts = mutableMapOf<String, Bitmap>()
     private var activeAppFilter: AppFilter = AppFilter.ALL
     private var latestAllApps: List<AppEntry> = emptyList()
+    private var returningFromExternalApp = false
     private var homeBaseParallaxX = 0f
     private var homeScrollParallaxY = 0f
     private var homeHoverParallaxX = 0f
@@ -329,7 +330,7 @@ class MainActivity : Activity() {
         glassProximityBadge = findViewById(R.id.glassProximityBadge)
         glassLockMedia = findViewById(R.id.glassLockMedia)
         glassLockActions = findViewById(R.id.glassLockActions)
-        glassUnlockCard = findViewById(R.id.glassUnlockCard)
+        unlockContentContainer = findViewById(R.id.unlockContentContainer)
         glassEditorDock = findViewById(R.id.glassEditorDock)
 
         txtSettingsTitle = findViewById(R.id.txtSettingsTitle)
@@ -415,7 +416,7 @@ class MainActivity : Activity() {
         glass.backdropSource = backdrop
         glass.material = GlassMaterial.REGULAR
         glass.enableSensorHighlight = true
-        glass.enableAdaptiveTint = true
+        glass.enableAdaptiveTint = false
         glass.enablePressEffect = true
         glass.pressScale = pressScale
         glass.collectFrameStats = false
@@ -429,10 +430,15 @@ class MainActivity : Activity() {
         glass.bevelWidth = bend.bevelDp * d
         glass.refractionFalloff = bend.falloff
         glass.dispersionStrength = bend.dispersion
-        glass.saturation = 160f
+        glass.saturation = 155f
         glass.downsampleScale = limits.glassDownsampleScale()
         glass.debugApiLevelCap = limits.glassPipeline.apiCap
-        glass.setGlassTint(Color.rgb(18, 26, 40), bend.tintStrength)
+        val extraContrast = if (glass === glassSettingsSidebar || glass === glassSettingsDetail || glass === glassEditorDock) {
+            0.10f
+        } else {
+            0f
+        }
+        glass.setGlassTint(Color.rgb(8, 12, 20), (bend.tintStrength + extraContrast).coerceIn(0.25f, 0.72f))
         glass.invalidate()
     }
 
@@ -440,7 +446,7 @@ class MainActivity : Activity() {
         val allGlass = listOf(
             glassNavRail, glassSettingsSidebar, glassSettingsDetail,
             glassLockPerf, glassProximityBadge, glassLockMedia,
-            glassLockActions, glassUnlockCard, glassEditorDock
+            glassLockActions, glassEditorDock
         ) + dynamicHomeGlassCards
         allGlass.forEach { applyBendParamsTo(it, limits) }
 
@@ -474,9 +480,6 @@ class MainActivity : Activity() {
         configureLiveGlass(glassLockActions, lockWallpaperHost, pressScale = 1.02f)
         configureLiveGlass(glassEditorDock, lockWallpaperHost, pressScale = 1.0f)
         glassEditorDock.enablePressEffect = false
-
-        configureLiveGlass(glassUnlockCard, imgPinBackdrop, pressScale = 1.0f)
-        glassUnlockCard.enablePressEffect = false
     }
 
     private fun glassTierLabel(): String {
@@ -506,6 +509,10 @@ class MainActivity : Activity() {
             stopHomeBackdropDrift()
         } else if (stage == LockStage.UNLOCKED && currentTab == HomeTab.HOME) {
             startHomeBackdropDrift()
+        }
+        if (returningFromExternalApp && stage == LockStage.UNLOCKED) {
+            returningFromExternalApp = false
+            ScreenTransitionAnimator.animateAppCloseReturn(homeContainer, panes[currentTab], glassNavRail)
         }
     }
 
@@ -705,7 +712,9 @@ class MainActivity : Activity() {
             layoutRes = R.layout.item_home_app_card,
             iconProvider = { pkg -> engine.launcher.getAppIcon(pkg) },
             onClick = { entry ->
-                if (!engine.launcher.launchApp(entry.packageName)) {
+                if (engine.launcher.launchApp(entry.packageName)) {
+                    returningFromExternalApp = true
+                } else {
                     showToast("Unable to launch ${entry.label}")
                 }
             },
@@ -724,7 +733,9 @@ class MainActivity : Activity() {
             layoutRes = R.layout.item_app_tile,
             iconProvider = { pkg -> engine.launcher.getAppIcon(pkg) },
             onClick = { entry ->
-                if (!engine.launcher.launchApp(entry.packageName)) {
+                if (engine.launcher.launchApp(entry.packageName)) {
+                    returningFromExternalApp = true
+                } else {
                     showToast("Unable to launch ${entry.label}")
                 }
             },
@@ -1240,13 +1251,15 @@ class MainActivity : Activity() {
                     setTextColor(Color.WHITE)
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
+                    setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
                 })
                 if (subtitle.isNotBlank()) {
                     addView(TextView(context).apply {
                         text = subtitle
-                        setTextColor(Color.rgb(176, 190, 210))
+                        setTextColor(Color.rgb(218, 226, 238))
                         textSize = 11.5f
                         setPadding(0, (2 * d).toInt(), 0, 0)
+                        setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
                     })
                 }
             }
@@ -1257,6 +1270,7 @@ class MainActivity : Activity() {
                 setTextColor(Color.rgb(142, 225, 198))
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
+                setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
                 setPadding((12 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
             })
 
@@ -1320,7 +1334,7 @@ class MainActivity : Activity() {
                 FluidViewPhysics.kickEnergy(v, 1.15f)
                 val ok = engine.lockScreen.onDigit(digit)
                 if (!ok && engine.lockScreen.state.value.errorMessage != null) {
-                    FluidViewPhysics.springShake(glassUnlockCard, 18f)
+                    FluidViewPhysics.springShake(unlockContentContainer, 18f)
                 }
             }
         }
@@ -1349,7 +1363,7 @@ class MainActivity : Activity() {
             val ok = engine.lockScreen.onPatternSubmitted(dots)
             if (!ok) {
                 patternDotsView.showError()
-                FluidViewPhysics.springShake(glassUnlockCard, 18f)
+                FluidViewPhysics.springShake(unlockContentContainer, 18f)
             }
         }
         patternDotsView.onRequestPinFallback = {
@@ -1641,6 +1655,7 @@ class MainActivity : Activity() {
             item.targetAppHints.any { hint -> pkg.contains(hint) }
         }
         if (matchingApp != null && engine.launcher.launchApp(matchingApp.packageName)) {
+            returningFromExternalApp = true
             return
         }
         showToast("Opening ${item.title} (${item.meta})")
@@ -1816,14 +1831,18 @@ class MainActivity : Activity() {
             for (source in sources) {
                 val badge = if (source.isConnected) "Connected" else "Ready"
                 homeHdmiRow.addView(createHomeInputGlassCard(source.label, badge) {
-                    if (!engine.launcher.launchHdmi(source)) {
+                    if (engine.launcher.launchHdmi(source)) {
+                        returningFromExternalApp = true
+                    } else {
                         showToast("Could not open ${source.label}")
                     }
                 })
             }
         }
         homeHdmiRow.addView(createHomeInputGlassCard("AirPlay / Mirror", "Wireless phone screen cast") {
-            if (!engine.launcher.launchMirroring()) {
+            if (engine.launcher.launchMirroring()) {
+                returningFromExternalApp = true
+            } else {
                 showToast("No AirPlay/Mirroring app detected yet")
             }
         })
@@ -1855,12 +1874,14 @@ class MainActivity : Activity() {
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
+                setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
             })
             addView(TextView(context).apply {
                 text = subtitle
-                setTextColor(Color.rgb(203, 213, 225))
+                setTextColor(Color.rgb(226, 232, 240))
                 textSize = 11f
                 maxLines = 1
+                setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
             })
         }
         glass.addView(inner)
@@ -1880,7 +1901,9 @@ class MainActivity : Activity() {
         val sources = state.hdmiSources
         if (sources.isEmpty()) {
             hdmiContainer.addView(createSettingRow("No hardware HDMI input detected", "Tap to open AirPlay / Screen Mirror instead", "Mirror") {
-                if (!engine.launcher.launchMirroring()) {
+                if (engine.launcher.launchMirroring()) {
+                    returningFromExternalApp = true
+                } else {
                     showToast("No AirPlay/Mirroring app detected yet")
                 }
             })
@@ -1888,14 +1911,18 @@ class MainActivity : Activity() {
             for (source in sources) {
                 val badge = if (source.isConnected) "Connected" else "Ready"
                 hdmiContainer.addView(createSettingRow(source.label, "Switch projector display input", badge) {
-                    if (!engine.launcher.launchHdmi(source)) {
+                    if (engine.launcher.launchHdmi(source)) {
+                        returningFromExternalApp = true
+                    } else {
                         showToast("Could not open ${source.label}")
                     }
                 })
             }
         }
         hdmiContainer.addView(createSettingRow("Wireless Cast · AirPlay / Screen Mirror", "Stream phone or laptop wirelessly", "Cast") {
-            if (!engine.launcher.launchMirroring()) {
+            if (engine.launcher.launchMirroring()) {
+                returningFromExternalApp = true
+            } else {
                 showToast("No AirPlay/Mirroring app detected yet")
             }
         })
@@ -1978,7 +2005,6 @@ class MainActivity : Activity() {
         // Feed LIVE unblurred wallpaper to screen 2 — real-time LiquidGlassView refracts it directly!
         if (scene.wallpaper != null && !scene.wallpaper.isRecycled) {
             imgPinBackdrop.setImageBitmap(scene.wallpaper)
-            glassUnlockCard.invalidate()
         }
 
         val map = scene.depthMap
@@ -2037,7 +2063,7 @@ class MainActivity : Activity() {
 
                 when (prev) {
                     LockStage.PIN_PAD -> ScreenTransitionAnimator.animateUnlockToClock(
-                        lockClockOverlay, adaptiveClockView, lockPinOverlay, glassUnlockCard
+                        lockClockOverlay, adaptiveClockView, lockPinOverlay, unlockContentContainer
                     ) { if (wallpaperOverlay.visibility != View.VISIBLE) lockClockOverlay.requestFocus() }
                     LockStage.UNLOCKED -> ScreenTransitionAnimator.animateHomeToClock(
                         homeContainer, lockClockOverlay, lockPinOverlay
@@ -2065,29 +2091,27 @@ class MainActivity : Activity() {
                 if (isDots) {
                     val count = patternDotsView.getSelectedDots().size
                     txtPinValue.text = if (count == 0) "••••" else "●".repeat(count)
-                    txtPinHint.text = lockState.errorMessage ?: "D-Pad/Stick: Move · OK/A: Pick · B/Del: Undo (1→2→3→6)"
                 } else {
                     val total = lockState.requiredKeys.coerceAtLeast(4)
                     val entered = lockState.enteredPin
                     txtPinValue.text = buildString {
                         for (i in 0 until total) append(if (i < entered.length) entered[i] else '•')
                     }
-                    txtPinHint.text = lockState.errorMessage ?: "Enter PIN (default 1111)"
                 }
-                txtPinHint.setTextColor(
-                    if (lockState.errorMessage != null) Color.rgb(252, 165, 165) else Color.rgb(226, 232, 240)
-                )
+                val err = lockState.errorMessage
+                txtPinHint.text = err.orEmpty()
+                txtPinHint.visibility = if (err != null) View.VISIBLE else View.GONE
+                txtPinHint.setTextColor(Color.rgb(252, 165, 165))
 
                 if (prev == LockStage.CLOCK || prev == null) {
                     ScreenTransitionAnimator.animateClockToUnlock(
-                        lockClockOverlay, adaptiveClockView, lockPinOverlay, glassUnlockCard, imgPinBackdrop
+                        lockClockOverlay, adaptiveClockView, lockPinOverlay, unlockContentContainer, imgPinBackdrop
                     ) {
                         if (isDots) patternDotsView.requestFocus() else findViewById<View>(R.id.key1).requestFocus()
                     }
                 } else if (prev == LockStage.PIN_PAD && lockState.enteredPin.isEmpty()) {
                     if (isDots) patternDotsView.requestFocus() else findViewById<View>(R.id.key1).requestFocus()
                 }
-                glassUnlockCard.invalidate()
             }
 
             LockStage.UNLOCKED -> {
@@ -2101,7 +2125,7 @@ class MainActivity : Activity() {
 
                 if (prev == LockStage.CLOCK || prev == LockStage.PIN_PAD) {
                     ScreenTransitionAnimator.animateUnlockToHome(
-                        lockClockOverlay, lockPinOverlay, glassUnlockCard, homeContainer, glassNavRail
+                        lockClockOverlay, lockPinOverlay, unlockContentContainer, homeContainer, glassNavRail
                     ) {
                         navTabs[currentTab]?.requestFocus()
                         if (currentTab == HomeTab.HOME) startHomeBackdropDrift()
@@ -2118,7 +2142,9 @@ class MainActivity : Activity() {
     }
 
     private fun openSettingsOrToast(target: SettingsTarget, label: String) {
-        if (!engine.launcher.openSettings(target)) {
+        if (engine.launcher.openSettings(target)) {
+            returningFromExternalApp = true
+        } else {
             showToast("Unable to open $label")
         }
     }

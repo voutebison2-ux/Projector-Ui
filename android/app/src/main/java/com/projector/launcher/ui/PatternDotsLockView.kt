@@ -78,12 +78,6 @@ class PatternDotsLockView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        textSize = 13f * density
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
-    }
-
     init {
         isFocusable = true
         isClickable = true
@@ -156,8 +150,8 @@ class PatternDotsLockView @JvmOverloads constructor(
             linePaint.alpha = 225
         }
 
+        val baseCoreR = 8.5f * density
         val baseRingR = 22f * density
-        val textOffsetY = -(labelPaint.descent() + labelPaint.ascent()) * 0.5f
         for (i in 0..8) {
             val pt = centers[i]
             val scale = dotSprings[i].value.coerceIn(0.75f, 1.65f)
@@ -168,34 +162,30 @@ class PatternDotsLockView @JvmOverloads constructor(
                 haloPaint.color = when {
                     isSel && errorState -> Color.argb(85, 248, 113, 113)
                     isSel -> Color.argb(72, 124, 196, 250)
-                    else -> Color.argb(58, 255, 255, 255)
+                    else -> Color.argb(54, 255, 255, 255)
                 }
-                canvas.drawCircle(pt.x, pt.y, baseRingR * scale * 1.18f, haloPaint)
+                canvas.drawCircle(pt.x, pt.y, baseRingR * scale * 1.15f, haloPaint)
             }
 
-            if (isSel) {
-                corePaint.color = accent
-                canvas.drawCircle(pt.x, pt.y, (baseRingR - 4f * density) * scale, corePaint)
-            } else {
-                corePaint.color = Color.argb(42, 255, 255, 255)
-                canvas.drawCircle(pt.x, pt.y, baseRingR * scale, corePaint)
+            if (isSel || isCursor) {
+                ringPaint.color = when {
+                    isCursor && !isSel -> Color.argb(235, 255, 255, 255)
+                    isSel -> accent
+                    else -> Color.argb(120, 226, 232, 240)
+                }
+                ringPaint.strokeWidth = when {
+                    isCursor -> 2.8f * density
+                    else -> 2.2f * density
+                }
+                canvas.drawCircle(pt.x, pt.y, baseRingR * scale, ringPaint)
             }
 
-            ringPaint.color = when {
-                isCursor -> Color.WHITE
+            corePaint.color = when {
                 isSel -> accent
-                else -> Color.argb(120, 226, 232, 240)
+                isCursor -> Color.WHITE
+                else -> Color.argb(225, 241, 245, 249)
             }
-            ringPaint.strokeWidth = when {
-                isCursor -> 3.2f * density
-                isSel -> 2.4f * density
-                else -> 1.5f * density
-            }
-            canvas.drawCircle(pt.x, pt.y, baseRingR * scale, ringPaint)
-
-            // Crisp index number (1..9) inside every dot for controller & remote clarity.
-            labelPaint.color = if (isSel) Color.rgb(10, 14, 22) else Color.argb(230, 241, 245, 249)
-            canvas.drawText((i + 1).toString(), pt.x, pt.y + textOffsetY, labelPaint)
+            canvas.drawCircle(pt.x, pt.y, baseCoreR * (if (isSel || isCursor) scale * 1.1f else 1f), corePaint)
         }
 
         if (animating) {

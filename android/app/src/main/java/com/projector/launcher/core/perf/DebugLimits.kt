@@ -10,9 +10,9 @@ enum class GlassBendPreset(
     val dispersion: Float,
     val tintStrength: Float
 ) {
-    NORMAL("Normal", 28f, 24f, 1.8f, 0.14f, 0.26f),
-    STRONG("Strong", 52f, 38f, 1.25f, 0.24f, 0.16f),
-    EXTREME("Ultra Bend", 74f, 48f, 0.95f, 0.32f, 0.11f)
+    NORMAL("Normal", 28f, 24f, 1.8f, 0.14f, 0.42f),
+    STRONG("Strong", 52f, 38f, 1.25f, 0.24f, 0.36f),
+    EXTREME("Ultra Bend", 74f, 48f, 0.95f, 0.32f, 0.30f)
 }
 
 enum class GlassPipelineOverride(val label: String, val apiCap: Int) {

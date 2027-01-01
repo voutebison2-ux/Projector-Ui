@@ -265,6 +265,53 @@ object ScreenTransitionAnimator {
             .start()
     }
 
+    /**
+     * Smooth fluid return animation when closing an external app back into PIC.
+     */
+    fun animateAppCloseReturn(
+        homeContainer: View,
+        activePane: View?,
+        navGlass: View
+    ) {
+        val density = homeContainer.resources.displayMetrics.density
+        homeContainer.animate().cancel()
+        navGlass.animate().cancel()
+        activePane?.animate()?.cancel()
+
+        homeContainer.scaleX = 1.12f
+        homeContainer.scaleY = 1.12f
+        homeContainer.alpha = 0.32f
+        homeContainer.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(380L)
+            .setInterpolator(decelerate)
+            .setUpdateListener { navGlass.invalidate() }
+            .start()
+
+        activePane?.apply {
+            scaleX = 0.94f
+            scaleY = 0.94f
+            translationY = 18f * density
+            animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(400L)
+                .setInterpolator(softOvershoot)
+                .start()
+        }
+
+        navGlass.translationY = -22f * density
+        navGlass.animate()
+            .translationY(0f)
+            .setDuration(380L)
+            .setInterpolator(OvershootInterpolator(1.0f))
+            .setUpdateListener { navGlass.invalidate() }
+            .start()
+    }
+
     private fun cancelAll(vararg views: View) {
         for (v in views) v.animate().cancel()
     }
