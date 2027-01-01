@@ -51,6 +51,13 @@ $target = Resolve-AdbTarget -Serial $Serial
 Write-Host "Installing APK onto '$target'..." -ForegroundColor Cyan
 Invoke-Adb -Serial $target -AdbArgs @('install', '-r', $apkPath) | Write-Host
 
+Write-Host "Setting PIC as default Home launcher..." -ForegroundColor Cyan
+try {
+    Invoke-Adb -Serial $target -AdbArgs @('shell', 'cmd', 'package', 'set-home-activity', 'com.projector.launcher/.ui.MainActivity') | Write-Host
+} catch {
+    Write-Host "[WARN] Could not auto-set default launcher via cmd package; set manually in Settings -> Display & Lock." -ForegroundColor Yellow
+}
+
 Write-Host "Launching com.projector.launcher/.ui.MainActivity..." -ForegroundColor Cyan
 Invoke-Adb -Serial $target -AdbArgs @('shell', 'am', 'start', '-n', 'com.projector.launcher/.ui.MainActivity') | Write-Host
 Write-Host "Deploy complete." -ForegroundColor Green

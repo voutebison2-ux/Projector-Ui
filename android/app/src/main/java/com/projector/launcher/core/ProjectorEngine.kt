@@ -63,6 +63,10 @@ class ProjectorEngine(context: Context) {
     private val _debugLimits = MutableStateFlow(debugLimitsStore.load())
     val debugLimits: StateFlow<DebugLimitsConfig> = _debugLimits.asStateFlow()
 
+    val displayPrefsStore = DisplayPrefsStore(appContext)
+    private val _displayPrefs = MutableStateFlow(displayPrefsStore.load())
+    val displayPrefs: StateFlow<DisplayPrefs> = _displayPrefs.asStateFlow()
+
     val scheduler = IdleProcessingScheduler(idleQuietWindowMs = _debugLimits.value.schedulerQuietWindowMs())
     val depthCache = DepthCache(appContext)
     val depthEstimator = HeuristicDepthEstimator()
@@ -183,6 +187,12 @@ class ProjectorEngine(context: Context) {
 
     fun resetDebugLimits() {
         updateDebugLimits { DebugLimitsConfig() }
+    }
+
+    fun updateDisplayPrefs(transform: (DisplayPrefs) -> DisplayPrefs) {
+        val next = transform(_displayPrefs.value)
+        _displayPrefs.value = next
+        displayPrefsStore.save(next)
     }
 
     fun updateClockStyle(transform: (LockClockStyle) -> LockClockStyle) {

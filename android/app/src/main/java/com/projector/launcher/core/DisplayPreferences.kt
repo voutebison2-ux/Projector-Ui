@@ -1,0 +1,53 @@
+package com.projector.launcher.core
+
+import android.content.Context
+
+enum class AppThemeMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light")
+}
+
+enum class SeriesBackdropMode(val label: String) {
+    DEPTH_DETACHED("3D Detached"),
+    WATER_RIPPLE("Liquid Ripple"),
+    STATIC("Static")
+}
+
+data class DisplayPrefs(
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val seriesBackdropMode: SeriesBackdropMode = SeriesBackdropMode.DEPTH_DETACHED
+)
+
+class DisplayPrefsStore(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun load(): DisplayPrefs {
+        return DisplayPrefs(
+            themeMode = enumOrDefault(prefs.getString(KEY_THEME_MODE, null), AppThemeMode.DARK),
+            seriesBackdropMode = enumOrDefault(prefs.getString(KEY_SERIES_MODE, null), SeriesBackdropMode.DEPTH_DETACHED)
+        )
+    }
+
+    fun save(value: DisplayPrefs) {
+        prefs.edit()
+            .putString(KEY_THEME_MODE, value.themeMode.name)
+            .putString(KEY_SERIES_MODE, value.seriesBackdropMode.name)
+            .apply()
+    }
+
+    private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
+        if (raw.isNullOrBlank()) return default
+        return try {
+            enumValueOf<T>(raw)
+        } catch (_: IllegalArgumentException) {
+            default
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "projector_display_prefs"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_SERIES_MODE = "series_backdrop_mode"
+    }
+}

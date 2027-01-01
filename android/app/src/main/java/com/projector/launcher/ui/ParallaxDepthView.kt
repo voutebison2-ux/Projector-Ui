@@ -9,13 +9,16 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.widget.FrameLayout
 import com.projector.launcher.core.anim.FluidSpring
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * Water-smooth depth-layered container driven by [FluidSpring.WATER]:
- * - Smoothly cross-fades the foreground cutout whenever `depthEffectEnabled` toggles
- *   (`Behind <-> Front/Stretch`) or a new wallpaper matte finishes computing.
- * - Zero-allocation parallax rendering with physical mass & fluid inertia.
+ * - In standard depth mode: renders [backgroundBitmap] + detached [foregroundBitmap] with
+ *   smooth cross-fade & zero-allocation parallax.
+ * - In [rippleEnabled] mode: renders ONLY the intact [backgroundBitmap] with a gentle living
+ *   liquid ripple mesh (separates nothing, adds smooth organic motion!).
  */
 class ParallaxDepthView @JvmOverloads constructor(
     context: Context,
@@ -30,6 +33,7 @@ class ParallaxDepthView @JvmOverloads constructor(
     private val nySpring = FluidSpring.water(0f)
     private val cutoutAlphaSpring = FluidSpring.water(1f)
     private var lastFrameMs = 0L
+    private val rippleStartMs = SystemClock.uptimeMillis()
 
     var depthEffectEnabled: Boolean = true
         set(value) {
@@ -49,6 +53,15 @@ class ParallaxDepthView @JvmOverloads constructor(
             }
         }
 
+    var rippleEnabled: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                if (value) postInvalidateOnAnimation() else invalidate()
+            }
+        }
+
+    var minFrameIntervalMs: Long = 16L
     var maxShiftPx: Float = 28f
     var baseOverscanScale: Float = 1.0f
         set(value) {
@@ -61,6 +74,7 @@ class ParallaxDepthView @JvmOverloads constructor(
 
     private val drawMatrix = Matrix()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val meshVerts = FloatArray((MESH_COLS + 1) * (MESH_ROWS + 1) * 2)
 
     init {
         setWillNotDraw(false)
@@ -102,27 +116,35 @@ class ParallaxDepthView @JvmOverloads constructor(
 
         val bg = backgroundBitmap
         if (bg != null && !bg.isRecycled) {
-            val dx: Float
-            val dy: Float
-            if (parallaxEnabled) {
-                val signedDepth = (BG_DEPTH - 0.5f) * 2f
-                dx = nxSpring.value * signedDepth * maxShiftPx
-                dy = nySpring.value * signedDepth * maxShiftPx
+            if (rippleEnabled) {
+                drawRippleMesh(canvas, bg, (now - rippleStartMs) * 0.001f)
             } else {
-                dx = 0f
-                dy = 0f
+                val dx: Float
+                val dy: Float
+                if (parallaxEnabled) {
+                    val signedDepth = (BG_DEPTH - 0.5f) * 2f
+                    dx = nxSpring.value * signedDepth * maxShiftPx
+                    dy = nySpring.value * signedDepth * maxShiftPx
+                } else {
+                    dx = 0f
+                    dy = 0f
+                }
+                drawCenterCropWithOffset(canvas, bg, dx, dy, 255)
             }
-            drawCenterCropWithOffset(canvas, bg, dx, dy, 255)
         }
         super.onDraw(canvas)
 
-        if (xMoving || yMoving || aMoving) {
+        if (rippleEnabled && isAttachedToWindow && visibility == VISIBLE) {
+            if (minFrameIntervalMs <= 20L) postInvalidateOnAnimation()
+            else postInvalidateDelayed(minFrameIntervalMs)
+        } else if (xMoving || yMoving || aMoving) {
             postInvalidateOnAnimation()
         }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        if (rippleEnabled) return // Ripple mode intentionally separates nothing.
 
         val fg = foregroundBitmap
         val alphaFloat = cutoutAlphaSpring.value.coerceIn(0f, 1f)
@@ -139,6 +161,40 @@ class ParallaxDepthView @JvmOverloads constructor(
             }
             drawCenterCropWithOffset(canvas, fg, dx, dy, (alphaFloat * 255f).toInt().coerceIn(0, 255))
         }
+    }
+
+    private fun drawRippleMesh(canvas: Canvas, bitmap: Bitmap, t: Float) {
+        val viewW = width.toFloat()
+        val viewH = height.toFloat()
+        if (viewW <= 0f || viewH <= 0f) return
+
+        val overscanScale = max(baseOverscanScale, 1.09f)
+        val extraW = viewW * (overscanScale - 1f)
+        val extraH = viewH * (overscanScale - 1f)
+        val left = -extraW * 0.5f
+        val top = -extraH * 0.5f
+        val drawW = viewW + extraW
+        val drawH = viewH + extraH
+
+        val ampX = viewW * 0.011f
+        val ampY = viewH * 0.014f
+        var idx = 0
+        for (r in 0..MESH_ROWS) {
+            val v = r.toFloat() / MESH_ROWS
+            val edgeY = sin(v * Math.PI).toFloat()
+            val baseY = top + v * drawH
+            for (c in 0..MESH_COLS) {
+                val u = c.toFloat() / MESH_COLS
+                val edgeX = sin(u * Math.PI).toFloat()
+                val mask = edgeX * edgeY
+                val wave1 = sin(u * 9.5f - t * 1.4f + v * 4.2f)
+                val wave2 = cos(v * 8.0f + t * 1.15f - u * 3.8f)
+                val wave3 = sin((u - 0.5f) * 14f + (v - 0.5f) * 14f - t * 2.1f) * 0.45f
+                meshVerts[idx++] = left + u * drawW + (wave1 + wave3) * ampX * mask
+                meshVerts[idx++] = baseY + (wave2 + wave3) * ampY * mask
+            }
+        }
+        canvas.drawBitmapMesh(bitmap, MESH_COLS, MESH_ROWS, meshVerts, 0, null, 0, bitmapPaint)
     }
 
     private fun drawCenterCropWithOffset(canvas: Canvas, bitmap: Bitmap, dx: Float, dy: Float, alpha: Int) {
@@ -162,5 +218,7 @@ class ParallaxDepthView @JvmOverloads constructor(
     companion object {
         private const val BG_DEPTH = 0.2f
         private const val FG_DEPTH = 0.92f
+        private const val MESH_COLS = 18
+        private const val MESH_ROWS = 10
     }
 }

@@ -2,9 +2,11 @@ package com.projector.launcher.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
@@ -39,10 +41,13 @@ import com.projector.launcher.BuildConfig
 import com.projector.launcher.R
 import com.projector.launcher.core.AppCategory
 import com.projector.launcher.core.AppEntry
+import com.projector.launcher.core.AppThemeMode
 import com.projector.launcher.core.BtDeviceItem
+import com.projector.launcher.core.DisplayPrefs
 import com.projector.launcher.core.LauncherState
 import com.projector.launcher.core.ProjectorEngine
 import com.projector.launcher.core.SceneBackdropState
+import com.projector.launcher.core.SeriesBackdropMode
 import com.projector.launcher.core.SettingsTarget
 import com.projector.launcher.core.ShowCardItem
 import com.projector.launcher.core.ShowCatalog
@@ -50,6 +55,7 @@ import com.projector.launcher.core.WallpaperMediaType
 import com.projector.launcher.core.WallpaperOption
 import com.projector.launcher.core.WifiNetworkItem
 import com.projector.launcher.core.depth.DepthLayerCompositor
+import com.projector.launcher.core.depth.DetachedDepthLayers
 import com.projector.launcher.core.lock.ClockAnchor
 import com.projector.launcher.core.lock.ClockColorPreset
 import com.projector.launcher.core.lock.ClockDepthMode
@@ -114,6 +120,14 @@ class MainActivity : Activity() {
     private lateinit var perfMonitor: RealtimePerfMonitor
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private lateinit var rootFrame: View
+    private lateinit var homeBackdropScrim: View
+    private lateinit var topBrandBar: View
+    private lateinit var txtBrandLogo: TextView
+    private lateinit var txtShowsHeader: TextView
+    private lateinit var txtMostUsedHeader: TextView
+    private lateinit var txtHdmiHeader: TextView
+    private lateinit var txtSettingsSidebarHeader: TextView
     private lateinit var homeContainer: View
     private lateinit var homeBackdropLayer: View
     private lateinit var lockWallpaperHost: View
@@ -215,7 +229,8 @@ class MainActivity : Activity() {
     private var animatedDepthJob: Job? = null
     private var homeBackdropDriftJob: Job? = null
     private var dynamicHomeGlassCards: MutableList<LiquidGlassView> = mutableListOf()
-    private val seriesBackdropCutouts = mutableMapOf<String, Bitmap>()
+    private val seriesDetachedLayers = mutableMapOf<String, DetachedDepthLayers>()
+    private var activeSeriesItem: ShowCardItem? = null
     private var activeAppFilter: AppFilter = AppFilter.ALL
     private var latestAllApps: List<AppEntry> = emptyList()
     private var returningFromExternalApp = false
@@ -271,6 +286,7 @@ class MainActivity : Activity() {
         uiScope.launch { engine.proximity.state.collectLatest { renderProximity(it) } }
         uiScope.launch { engine.lockMedia.state.collectLatest { renderLockMedia(it) } }
         uiScope.launch { engine.debugLimits.collectLatest { applyDebugLimits(it) } }
+        uiScope.launch { engine.displayPrefs.collectLatest { applyDisplayPrefs(it) } }
         uiScope.launch { perfMonitor.snapshot.collectLatest { renderPerf(it) } }
         uiScope.launch { engine.networkBt.wifiSummary.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
         uiScope.launch { engine.networkBt.wifiNetworks.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
@@ -285,6 +301,14 @@ class MainActivity : Activity() {
     }
 
     private fun bindViews() {
+        rootFrame = findViewById(R.id.rootFrame)
+        homeBackdropScrim = findViewById(R.id.homeBackdropScrim)
+        topBrandBar = findViewById(R.id.topBrandBar)
+        txtBrandLogo = findViewById(R.id.txtBrandLogo)
+        txtShowsHeader = findViewById(R.id.txtShowsHeader)
+        txtMostUsedHeader = findViewById(R.id.txtMostUsedHeader)
+        txtHdmiHeader = findViewById(R.id.txtHdmiHeader)
+        txtSettingsSidebarHeader = findViewById(R.id.txtSettingsSidebarHeader)
         homeContainer = findViewById(R.id.homeContainer)
         homeBackdropLayer = findViewById(R.id.homeBackdropLayer)
         lockWallpaperHost = findViewById(R.id.lockWallpaperHost)
@@ -438,8 +462,174 @@ class MainActivity : Activity() {
         } else {
             0f
         }
-        glass.setGlassTint(Color.rgb(8, 12, 20), (bend.tintStrength + extraContrast).coerceIn(0.25f, 0.72f))
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT &&
+            (glass === glassNavRail || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
+        if (isLight) {
+            glass.setGlassTint(Color.rgb(245, 249, 255), (bend.tintStrength + 0.16f + extraContrast).coerceIn(0.45f, 0.78f))
+        } else {
+            glass.setGlassTint(Color.rgb(8, 12, 20), (bend.tintStrength + extraContrast).coerceIn(0.25f, 0.72f))
+        }
         glass.invalidate()
+    }
+
+    private fun applyDisplayPrefs(prefs: DisplayPrefs) {
+        applyThemeMode(prefs.themeMode)
+        applySeriesBackdropMode(prefs.seriesBackdropMode)
+        if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK)) {
+            renderSettingsCategory()
+        }
+    }
+
+    private fun applyThemeMode(mode: AppThemeMode) {
+        val isLight = mode == AppThemeMode.LIGHT
+        rootFrame.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(13, 16, 22))
+        homeBackdropScrim.setBackgroundResource(if (isLight) R.drawable.home_backdrop_scrim_light else R.drawable.home_backdrop_scrim)
+        topBrandBar.setBackgroundColor(if (isLight) Color.argb(188, 244, 247, 252) else Color.argb(88, 16, 20, 28))
+
+        val primaryText = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+        val secondaryText = if (isLight) Color.rgb(51, 65, 85) else Color.rgb(203, 213, 225)
+        val accentText = if (isLight) Color.rgb(4, 120, 87) else Color.rgb(142, 225, 198)
+        val shadowColor = if (isLight) Color.argb(110, 255, 255, 255) else Color.argb(224, 0, 0, 0)
+
+        txtBrandLogo.setTextColor(primaryText)
+        txtVersion.setTextColor(secondaryText)
+        txtPerfHud.setTextColor(accentText)
+        txtStatus.setTextColor(secondaryText)
+        txtClock.setTextColor(primaryText)
+        txtHeroSeriesInfo.setTextColor(secondaryText)
+        txtShowsHeader.setTextColor(primaryText)
+        txtMostUsedHeader.setTextColor(primaryText)
+        txtHdmiHeader.setTextColor(primaryText)
+        txtAppsHeader.setTextColor(secondaryText)
+        txtSettingsSidebarHeader.setTextColor(secondaryText)
+        txtSettingsTitle.setTextColor(primaryText)
+        txtSettingsTitle.setShadowLayer(6f, 0f, 1.5f, shadowColor)
+        txtSettingsSubtitle.setTextColor(secondaryText)
+        txtSettingsSubtitle.setShadowLayer(6f, 0f, 1.5f, shadowColor)
+
+        val limits = engine.debugLimits.value
+        (listOf(glassNavRail, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
+            applyBendParamsTo(it, limits)
+        }
+        refreshTabVisuals()
+        refreshSettingsCatVisuals()
+        renderAppsFilterBar(latestAllApps)
+        rebuildHomeHdmiRow(engine.launcher.state.value)
+        if (currentTab == HomeTab.SETTINGS) renderSettingsCategory()
+    }
+
+    private fun applySeriesBackdropMode(mode: SeriesBackdropMode) {
+        val limits = engine.debugLimits.value
+        depthHomeBackdrop.minFrameIntervalMs = limits.frameMinIntervalMs()
+        when (mode) {
+            SeriesBackdropMode.WATER_RIPPLE -> {
+                depthHomeBackdrop.rippleEnabled = true
+                depthHomeBackdrop.baseOverscanScale = 1.10f
+                val item = activeSeriesItem
+                if (item != null) {
+                    val bmp = engine.seriesArtwork.getCachedBackdrop(item.query)
+                    if (bmp != null && !bmp.isRecycled) depthHomeBackdrop.setLayers(bmp, null)
+                }
+                if (currentTab == HomeTab.HOME && engine.lockScreen.state.value.stage == LockStage.UNLOCKED) {
+                    stopHomeBackdropDrift()
+                }
+            }
+            SeriesBackdropMode.STATIC -> {
+                depthHomeBackdrop.rippleEnabled = false
+                val item = activeSeriesItem
+                if (item != null) {
+                    val bmp = engine.seriesArtwork.getCachedBackdrop(item.query)
+                    if (bmp != null && !bmp.isRecycled) depthHomeBackdrop.setLayers(bmp, null)
+                }
+                stopHomeBackdropDrift()
+            }
+            SeriesBackdropMode.DEPTH_DETACHED -> {
+                depthHomeBackdrop.rippleEnabled = false
+                depthHomeBackdrop.baseOverscanScale = 1.10f
+                val item = activeSeriesItem
+                if (item != null) loadSeriesBackdrop(item)
+                if (currentTab == HomeTab.HOME && engine.lockScreen.state.value.stage == LockStage.UNLOCKED) {
+                    startHomeBackdropDrift()
+                }
+            }
+        }
+    }
+
+    private fun refreshTabVisuals() {
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        for ((tab, view) in navTabs) {
+            val active = tab == currentTab
+            view.setBackgroundResource(
+                when {
+                    active && isLight -> R.drawable.nav_tab_active_light_bg
+                    active -> R.drawable.nav_tab_active_bg
+                    else -> R.drawable.nav_tab_idle_bg
+                }
+            )
+            view.setTextColor(
+                when {
+                    active && isLight -> Color.WHITE
+                    active -> Color.rgb(14, 16, 20)
+                    isLight -> Color.rgb(15, 23, 42)
+                    else -> Color.WHITE
+                }
+            )
+            view.setShadowLayer(
+                if (active) 0f else 6f,
+                0f,
+                if (active) 0f else 1.5f,
+                if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(224, 0, 0, 0)
+            )
+        }
+    }
+
+    private fun refreshSettingsCatVisuals() {
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        for ((cat, view) in setCats) {
+            val active = cat == currentSettingsCat
+            view.setBackgroundResource(
+                when {
+                    active && isLight -> R.drawable.nav_tab_active_light_bg
+                    active -> R.drawable.settings_cat_active_bg
+                    else -> R.drawable.nav_tab_idle_bg
+                }
+            )
+            view.setTextColor(
+                when {
+                    active && isLight -> Color.WHITE
+                    active -> Color.rgb(14, 16, 20)
+                    cat == SettingsCategory.DEBUG_LIMITS && isLight -> Color.rgb(4, 120, 87)
+                    cat == SettingsCategory.DEBUG_LIMITS -> Color.rgb(142, 225, 198)
+                    isLight -> Color.rgb(15, 23, 42)
+                    else -> Color.rgb(241, 245, 249)
+                }
+            )
+            view.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
+    private fun isDefaultLauncher(): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
+    }
+
+    private fun requestDefaultLauncher() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val rm = getSystemService(RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), REQ_HOME_ROLE)
+                    returningFromExternalApp = true
+                    return
+                }
+            }
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            returningFromExternalApp = true
+        } catch (_: Exception) {
+            showToast("Open Android Settings → Default Apps → Home to set PIC")
+        }
     }
 
     private fun applyDebugLimits(limits: DebugLimitsConfig) {
@@ -453,6 +643,7 @@ class MainActivity : Activity() {
         val minFrameMs = limits.frameMinIntervalMs()
         animatedLockWallpaper.minFrameIntervalMs = minFrameMs
         animatedLockForeground.minFrameIntervalMs = minFrameMs
+        depthHomeBackdrop.minFrameIntervalMs = minFrameMs
 
         adaptiveClockView.glassRefractionScale = when (limits.glassBend) {
             GlassBendPreset.NORMAL -> 1.12f
@@ -810,10 +1001,9 @@ class MainActivity : Activity() {
         val nextIdx = HomeTab.entries.indexOf(selected)
         val dir = if (nextIdx >= prevIdx) 1 else -1
         currentTab = selected
-        for ((tab, view) in navTabs) {
+        refreshTabVisuals()
+        for ((tab, _) in navTabs) {
             val active = tab == selected
-            view.setBackgroundResource(if (active) R.drawable.nav_tab_active_bg else R.drawable.nav_tab_idle_bg)
-            view.setTextColor(if (active) Color.rgb(14, 16, 20) else Color.rgb(241, 245, 249))
             val pane = panes[tab]
             if (active && pane != null && pane.visibility != View.VISIBLE) {
                 ScreenTransitionAnimator.animateTabPaneIn(pane, dir, glassNavRail)
@@ -828,7 +1018,10 @@ class MainActivity : Activity() {
         } else if (selected == HomeTab.APPS) {
             renderAppsFilterBar(latestAllApps)
         }
-        if (selected == HomeTab.HOME && engine.lockScreen.state.value.stage == LockStage.UNLOCKED) {
+        if (selected == HomeTab.HOME &&
+            engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
+            engine.displayPrefs.value.seriesBackdropMode == SeriesBackdropMode.DEPTH_DETACHED
+        ) {
             startHomeBackdropDrift()
         } else {
             stopHomeBackdropDrift()
@@ -838,12 +1031,7 @@ class MainActivity : Activity() {
 
     private fun selectSettingsCategory(selected: SettingsCategory) {
         currentSettingsCat = selected
-        for ((cat, view) in setCats) {
-            val active = cat == selected
-            view.setBackgroundResource(if (active) R.drawable.settings_cat_active_bg else R.drawable.nav_tab_idle_bg)
-            view.setTextColor(if (active) Color.rgb(14, 16, 20) else Color.rgb(241, 245, 249))
-            view.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-        }
+        refreshSettingsCatVisuals()
         if (selected == SettingsCategory.WIFI) {
             requestNetworkBtPermissionsIfNeeded()
             engine.networkBt.refreshWifiResults()
@@ -871,6 +1059,39 @@ class MainActivity : Activity() {
                 val sleepState = engine.sleepTimer.state.value
                 val depthOn = engine.lockScreen.getConfig().depthEffectEnabled
 
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Appearance (Dark / Light)",
+                        "Switch PIC between smoked Dark glass and frosted Light glass",
+                        engine.displayPrefs.value.themeMode.label
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val next = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
+                            p.copy(themeMode = next)
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Series Background Effect",
+                        "3D Detached inpaints background · Liquid Ripple keeps image intact",
+                        engine.displayPrefs.value.seriesBackdropMode.label
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val modes = SeriesBackdropMode.entries
+                            p.copy(seriesBackdropMode = modes[(modes.indexOf(p.seriesBackdropMode) + 1) % modes.size])
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Default Launcher",
+                        "Make PIC open automatically when pressing Home",
+                        if (isDefaultLauncher()) "Active" else "Set Default"
+                    ) {
+                        requestDefaultLauncher()
+                    }
+                )
                 settingsRowsContainer.addView(
                     createSettingRow("Lock Screen Now", "Return to real-time depth lock screen", "Open") {
                         engine.lockManually()
@@ -1229,10 +1450,15 @@ class MainActivity : Activity() {
 
     private fun createSettingRow(title: String, subtitle: String, badge: String, onClick: () -> Unit): View {
         val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val titleColor = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+        val subColor = if (isLight) Color.rgb(51, 65, 85) else Color.rgb(218, 226, 238)
+        val badgeColor = if (isLight) Color.rgb(4, 120, 87) else Color.rgb(142, 225, 198)
+        val shadowColor = if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.settings_row_bg)
+            setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
             isClickable = true
             isFocusable = true
             setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
@@ -1248,18 +1474,18 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 addView(TextView(context).apply {
                     text = title
-                    setTextColor(Color.WHITE)
+                    setTextColor(titleColor)
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
-                    setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
+                    setShadowLayer(6f, 0f, 1.5f, shadowColor)
                 })
                 if (subtitle.isNotBlank()) {
                     addView(TextView(context).apply {
                         text = subtitle
-                        setTextColor(Color.rgb(218, 226, 238))
+                        setTextColor(subColor)
                         textSize = 11.5f
                         setPadding(0, (2 * d).toInt(), 0, 0)
-                        setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
+                        setShadowLayer(6f, 0f, 1.5f, shadowColor)
                     })
                 }
             }
@@ -1267,10 +1493,10 @@ class MainActivity : Activity() {
 
             addView(TextView(context).apply {
                 text = badge
-                setTextColor(Color.rgb(142, 225, 198))
+                setTextColor(badgeColor)
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
-                setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
+                setShadowLayer(6f, 0f, 1.5f, shadowColor)
                 setPadding((12 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
             })
 
@@ -1526,6 +1752,7 @@ class MainActivity : Activity() {
 
     private fun loadSeriesBackdrop(item: ShowCardItem) {
         activeBackdropQuery = item.query
+        activeSeriesItem = item
         homeBaseParallaxX = ((item.rank - 3) / 2.5f).coerceIn(-0.8f, 0.8f)
         applyHomeBackdropParallax(0f, 0f)
 
@@ -1545,10 +1772,30 @@ class MainActivity : Activity() {
             val backdrop = engine.seriesArtwork.fetchBackdrop(item.query, bgUrl) ?: return@launch
             if (isDestroyed || activeBackdropQuery != item.query) return@launch
 
-            val cachedCutout = seriesBackdropCutouts[item.query]?.takeIf { !it.isRecycled }
+            val mode = engine.displayPrefs.value.seriesBackdropMode
+            depthHomeBackdrop.rippleEnabled = mode == SeriesBackdropMode.WATER_RIPPLE
             depthHomeBackdrop.animate().cancel()
             depthHomeBackdrop.alpha = 0.30f
-            depthHomeBackdrop.setLayers(backdrop, cachedCutout)
+
+            if (mode != SeriesBackdropMode.DEPTH_DETACHED) {
+                depthHomeBackdrop.setLayers(backdrop, null)
+                depthHomeBackdrop.animate().alpha(0.88f).setDuration(360).setUpdateListener {
+                    glassNavRail.invalidate()
+                    if (currentTab == HomeTab.SETTINGS) {
+                        glassSettingsSidebar.invalidate()
+                        glassSettingsDetail.invalidate()
+                    }
+                }.start()
+                return@launch
+            }
+
+            val cached = seriesDetachedLayers[item.query]
+                ?.takeIf { !it.inpaintedBackground.isRecycled && !it.foregroundCutout.isRecycled }
+            if (cached != null) {
+                depthHomeBackdrop.setLayers(cached.inpaintedBackground, cached.foregroundCutout)
+            } else {
+                depthHomeBackdrop.setLayers(backdrop, null)
+            }
             depthHomeBackdrop.animate()
                 .alpha(0.88f)
                 .setDuration(380)
@@ -1561,27 +1808,34 @@ class MainActivity : Activity() {
                 }
                 .start()
 
-            if (cachedCutout == null) {
-                val fgCutout = withContext(Dispatchers.Default) {
+            if (cached == null) {
+                val detached = withContext(Dispatchers.Default) {
                     val depthMap = engine.depthEstimator.estimate(backdrop)
-                    DepthLayerCompositor.createForegroundCutout(
+                    DepthLayerCompositor.createDetachedScene(
                         source = backdrop,
                         depthMap = depthMap,
                         threshold = 0.44f,
-                        feather = 0.14f
+                        feather = 0.14f,
+                        maxDimension = 720
                     )
                 }
                 if (isDestroyed) {
-                    if (!fgCutout.isRecycled) fgCutout.recycle()
+                    if (!detached.inpaintedBackground.isRecycled) detached.inpaintedBackground.recycle()
+                    if (!detached.foregroundCutout.isRecycled) detached.foregroundCutout.recycle()
                     return@launch
                 }
-                if (seriesBackdropCutouts.size >= 5) {
-                    val firstKey = seriesBackdropCutouts.keys.first()
-                    seriesBackdropCutouts.remove(firstKey)?.takeIf { !it.isRecycled }?.recycle()
+                if (seriesDetachedLayers.size >= 5) {
+                    val firstKey = seriesDetachedLayers.keys.first()
+                    seriesDetachedLayers.remove(firstKey)?.let { old ->
+                        if (!old.inpaintedBackground.isRecycled) old.inpaintedBackground.recycle()
+                        if (!old.foregroundCutout.isRecycled) old.foregroundCutout.recycle()
+                    }
                 }
-                seriesBackdropCutouts[item.query] = fgCutout
-                if (activeBackdropQuery == item.query) {
-                    depthHomeBackdrop.setLayers(backdrop, fgCutout)
+                seriesDetachedLayers[item.query] = detached
+                if (activeBackdropQuery == item.query &&
+                    engine.displayPrefs.value.seriesBackdropMode == SeriesBackdropMode.DEPTH_DETACHED
+                ) {
+                    depthHomeBackdrop.setLayers(detached.inpaintedBackground, detached.foregroundCutout)
                 }
             }
         }
@@ -1785,12 +2039,27 @@ class MainActivity : Activity() {
         for (filter in visibleFilters) {
             val count = filterApps(apps, filter).size
             val active = filter == activeAppFilter
+            val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
             val pill = TextView(this).apply {
                 text = if (filter == AppFilter.ALL) "All ($count)" else "${filter.label} ($count)"
                 textSize = 12f
                 setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (active) Color.rgb(14, 16, 20) else Color.rgb(226, 232, 240))
-                setBackgroundResource(if (active) R.drawable.nav_tab_active_bg else R.drawable.settings_row_bg)
+                setTextColor(
+                    when {
+                        active && isLight -> Color.WHITE
+                        active -> Color.rgb(14, 16, 20)
+                        isLight -> Color.rgb(15, 23, 42)
+                        else -> Color.rgb(226, 232, 240)
+                    }
+                )
+                setBackgroundResource(
+                    when {
+                        active && isLight -> R.drawable.nav_tab_active_light_bg
+                        active -> R.drawable.nav_tab_active_bg
+                        isLight -> R.drawable.settings_row_bg_light
+                        else -> R.drawable.settings_row_bg
+                    }
+                )
                 isClickable = true
                 isFocusable = true
                 gravity = Gravity.CENTER
@@ -1864,24 +2133,25 @@ class MainActivity : Activity() {
             }
         }
         dynamicHomeGlassCards.add(glass)
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), (10 * d).toInt())
             addView(TextView(context).apply {
                 text = title
-                setTextColor(Color.WHITE)
+                setTextColor(if (isLight) Color.rgb(15, 23, 42) else Color.WHITE)
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
-                setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
+                setShadowLayer(6f, 0f, 1.5f, if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0))
             })
             addView(TextView(context).apply {
                 text = subtitle
-                setTextColor(Color.rgb(226, 232, 240))
+                setTextColor(if (isLight) Color.rgb(51, 65, 85) else Color.rgb(226, 232, 240))
                 textSize = 11f
                 maxLines = 1
-                setShadowLayer(6f, 0f, 1.5f, Color.argb(225, 0, 0, 0))
+                setShadowLayer(6f, 0f, 1.5f, if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0))
             })
         }
         glass.addView(inner)
@@ -2176,8 +2446,11 @@ class MainActivity : Activity() {
         animatedLockWallpaper.releaseAll()
         engine.shutdown()
         depthPreviewBitmap?.takeIf { !it.isRecycled }?.recycle()
-        seriesBackdropCutouts.values.forEach { if (!it.isRecycled) it.recycle() }
-        seriesBackdropCutouts.clear()
+        seriesDetachedLayers.values.forEach { layers ->
+            if (!layers.inpaintedBackground.isRecycled) layers.inpaintedBackground.recycle()
+            if (!layers.foregroundCutout.isRecycled) layers.foregroundCutout.recycle()
+        }
+        seriesDetachedLayers.clear()
         posterBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
         posterBitmaps.clear()
         wallpaperThumbs.values.forEach { if (!it.isRecycled) it.recycle() }
@@ -2373,5 +2646,6 @@ class MainActivity : Activity() {
         private const val GRID_COLUMNS = 5
         private const val REQ_PICK_IMAGE = 1001
         private const val REQ_NET_BT_PERMS = 1002
+        private const val REQ_HOME_ROLE = 1003
     }
 }

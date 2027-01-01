@@ -11,12 +11,250 @@ import android.graphics.Shader
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+data class DetachedDepthLayers(
+    val inpaintedBackground: Bitmap,
+    val foregroundCutout: Bitmap
+)
+
 /**
  * Turns a coarse [DepthMap] into a pixel-sharp iOS-style foreground cutout layer using a
  * fast O(W*H) Joint Guided Filter anchored on the source image luminance, so cutouts snap
  * cleanly to real silhouettes with zero blurry halo/fog over Lock Screen clock digits.
  */
 object DepthLayerCompositor {
+
+    /**
+     * Separates the foreground subject from the scene AND inpaints the vacated background area
+     * using fast O(W*H) 4-way scanline boundary interpolation + masked feather blur, so moving
+     * the detached subject in 3D parallax shows ZERO duplication or ghosting underneath.
+     */
+    fun createDetachedScene(
+        source: Bitmap,
+        depthMap: DepthMap,
+        threshold: Float = 0.44f,
+        feather: Float = 0.14f,
+        maxDimension: Int = 720
+    ): DetachedDepthLayers {
+        val largest = max(source.width, source.height)
+        val working = if (largest > maxDimension) {
+            val scale = maxDimension.toFloat() / largest
+            val targetW = (source.width * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (source.height * scale).roundToInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        }
+
+        val cutout = createForegroundCutout(
+            source = working,
+            depthMap = depthMap,
+            threshold = threshold,
+            feather = feather,
+            maxDimension = maxDimension
+        )
+
+        val w = working.width
+        val h = working.height
+        val count = w * h
+        val bgPixels = IntArray(count)
+        val fgPixels = IntArray(count)
+        working.getPixels(bgPixels, 0, w, 0, 0, w, h)
+        cutout.getPixels(fgPixels, 0, w, 0, 0, w, h)
+        if (working !== source) working.recycle()
+
+        // 1. Mark foreground pixels and dilate by 4px so halo fringes are erased.
+        val rawMask = BooleanArray(count)
+        for (i in 0 until count) {
+            rawMask[i] = ((fgPixels[i] ushr 24) and 0xFF) >= 26
+        }
+        val holeMask = dilateMask(rawMask, w, h, radius = 4)
+
+        // 2. Compute 4-way nearest valid background pixel interpolation (O(W*H)).
+        val rOut = FloatArray(count)
+        val gOut = FloatArray(count)
+        val bOut = FloatArray(count)
+        val wSum = FloatArray(count)
+
+        // Left -> Right pass
+        for (y in 0 until h) {
+            val row = y * w
+            var lastValid = -1
+            for (x in 0 until w) {
+                val idx = row + x
+                if (!holeMask[idx]) {
+                    lastValid = idx
+                } else if (lastValid >= 0) {
+                    val dist = x - (lastValid - row)
+                    val wt = 1f / (dist + 1f)
+                    val c = bgPixels[lastValid]
+                    rOut[idx] += ((c shr 16) and 0xFF) * wt
+                    gOut[idx] += ((c shr 8) and 0xFF) * wt
+                    bOut[idx] += (c and 0xFF) * wt
+                    wSum[idx] += wt
+                }
+            }
+        }
+        // Right -> Left pass
+        for (y in 0 until h) {
+            val row = y * w
+            var lastValid = -1
+            for (x in w - 1 downTo 0) {
+                val idx = row + x
+                if (!holeMask[idx]) {
+                    lastValid = idx
+                } else if (lastValid >= 0) {
+                    val dist = (lastValid - row) - x
+                    val wt = 1f / (dist + 1f)
+                    val c = bgPixels[lastValid]
+                    rOut[idx] += ((c shr 16) and 0xFF) * wt
+                    gOut[idx] += ((c shr 8) and 0xFF) * wt
+                    bOut[idx] += (c and 0xFF) * wt
+                    wSum[idx] += wt
+                }
+            }
+        }
+        // Top -> Bottom pass
+        for (x in 0 until w) {
+            var lastValid = -1
+            var lastY = 0
+            for (y in 0 until h) {
+                val idx = y * w + x
+                if (!holeMask[idx]) {
+                    lastValid = idx
+                    lastY = y
+                } else if (lastValid >= 0) {
+                    val dist = y - lastY
+                    val wt = 1f / (dist + 1f)
+                    val c = bgPixels[lastValid]
+                    rOut[idx] += ((c shr 16) and 0xFF) * wt
+                    gOut[idx] += ((c shr 8) and 0xFF) * wt
+                    bOut[idx] += (c and 0xFF) * wt
+                    wSum[idx] += wt
+                }
+            }
+        }
+        // Bottom -> Top pass
+        for (x in 0 until w) {
+            var lastValid = -1
+            var lastY = 0
+            for (y in h - 1 downTo 0) {
+                val idx = y * w + x
+                if (!holeMask[idx]) {
+                    lastValid = idx
+                    lastY = y
+                } else if (lastValid >= 0) {
+                    val dist = lastY - y
+                    val wt = 1f / (dist + 1f)
+                    val c = bgPixels[lastValid]
+                    rOut[idx] += ((c shr 16) and 0xFF) * wt
+                    gOut[idx] += ((c shr 8) and 0xFF) * wt
+                    bOut[idx] += (c and 0xFF) * wt
+                    wSum[idx] += wt
+                }
+            }
+        }
+
+        // Fallback average color for scenes where an entire edge is masked.
+        var avgR = 16; var avgG = 20; var avgB = 28; var avgCount = 0
+        var sumR = 0L; var sumG = 0L; var sumB = 0L
+        for (i in 0 until count) {
+            if (!holeMask[i]) {
+                val c = bgPixels[i]
+                sumR += (c shr 16) and 0xFF
+                sumG += (c shr 8) and 0xFF
+                sumB += c and 0xFF
+                avgCount++
+            }
+        }
+        if (avgCount > 0) {
+            avgR = (sumR / avgCount).toInt()
+            avgG = (sumG / avgCount).toInt()
+            avgB = (sumB / avgCount).toInt()
+        }
+
+        val chR = FloatArray(count)
+        val chG = FloatArray(count)
+        val chB = FloatArray(count)
+        for (i in 0 until count) {
+            if (holeMask[i]) {
+                val wt = wSum[i]
+                if (wt > 0.0001f) {
+                    chR[i] = rOut[i] / wt
+                    chG[i] = gOut[i] / wt
+                    chB[i] = bOut[i] / wt
+                } else {
+                    chR[i] = avgR.toFloat()
+                    chG[i] = avgG.toFloat()
+                    chB[i] = avgB.toFloat()
+                }
+            } else {
+                val c = bgPixels[i]
+                chR[i] = ((c shr 16) and 0xFF).toFloat()
+                chG[i] = ((c shr 8) and 0xFF).toFloat()
+                chB[i] = (c and 0xFF).toFloat()
+            }
+        }
+
+        // 3. Two light separable box-blur passes strictly over the hole pixels so seams vanish.
+        val scratch = FloatArray(count)
+        val blurR = FloatArray(count)
+        val blurG = FloatArray(count)
+        val blurB = FloatArray(count)
+        repeat(2) {
+            boxMean(chR, scratch, blurR, w, h, radius = 6)
+            boxMean(chG, scratch, blurG, w, h, radius = 6)
+            boxMean(chB, scratch, blurB, w, h, radius = 6)
+            for (i in 0 until count) {
+                if (holeMask[i]) {
+                    chR[i] = blurR[i]
+                    chG[i] = blurG[i]
+                    chB[i] = blurB[i]
+                }
+            }
+        }
+
+        for (i in 0 until count) {
+            if (holeMask[i]) {
+                val r = chR[i].roundToInt().coerceIn(0, 255)
+                val g = chG[i].roundToInt().coerceIn(0, 255)
+                val b = chB[i].roundToInt().coerceIn(0, 255)
+                bgPixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+
+        val inpainted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        inpainted.setPixels(bgPixels, 0, w, 0, 0, w, h)
+        return DetachedDepthLayers(inpaintedBackground = inpainted, foregroundCutout = cutout)
+    }
+
+    private fun dilateMask(src: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
+        val horiz = BooleanArray(src.size)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(w - 1)
+                var hit = false
+                for (nx in x0..x1) {
+                    if (src[row + nx]) { hit = true; break }
+                }
+                horiz[row + x] = hit
+            }
+        }
+        val out = BooleanArray(src.size)
+        for (y in 0 until h) {
+            val y0 = (y - radius).coerceAtLeast(0)
+            val y1 = (y + radius).coerceAtMost(h - 1)
+            for (x in 0 until w) {
+                var hit = false
+                for (ny in y0..y1) {
+                    if (horiz[ny * w + x]) { hit = true; break }
+                }
+                out[y * w + x] = hit
+            }
+        }
+        return out
+    }
 
     fun createForegroundCutout(
         source: Bitmap,
