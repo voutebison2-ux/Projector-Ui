@@ -2,6 +2,7 @@ package com.projector.launcher.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -13,9 +14,12 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -23,6 +27,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -30,6 +35,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import kotlin.math.cos
 import kotlin.math.sin
 import androidx.recyclerview.widget.GridLayoutManager
@@ -49,6 +55,7 @@ import com.projector.launcher.core.DisplayPrefs
 import com.projector.launcher.core.LauncherState
 import com.projector.launcher.core.ProjectorEngine
 import com.projector.launcher.core.SceneBackdropState
+import com.projector.launcher.core.ScreensaverMode
 import com.projector.launcher.core.SeriesBackdropMode
 import com.projector.launcher.core.SettingsTarget
 import com.projector.launcher.core.ShowCardItem
@@ -56,11 +63,13 @@ import com.projector.launcher.core.ShowCatalog
 import com.projector.launcher.core.WallpaperMediaType
 import com.projector.launcher.core.WallpaperOption
 import com.projector.launcher.core.WifiNetworkItem
+import com.projector.launcher.core.audio.LiquidSoundEngine
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.color.ColorMath
 import com.projector.launcher.core.color.ColorService
 import com.projector.launcher.core.color.RoomMode
 import com.projector.launcher.core.recs.RecommendationEngine
+import com.projector.launcher.core.recs.StreamingService
 import com.projector.launcher.core.depth.DepthLayerCompositor
 import com.projector.launcher.core.depth.DetachedDepthLayers
 import com.projector.launcher.core.lock.ClockAnchor
@@ -74,7 +83,17 @@ import com.projector.launcher.core.lock.LockScreenState
 import com.projector.launcher.core.lock.LockStage
 import com.projector.launcher.core.lock.ProximityState
 import com.projector.launcher.core.lock.UnlockMode
+import com.projector.launcher.core.media.GalleryItem
+import com.projector.launcher.core.media.GalleryMediaType
+import com.projector.launcher.core.media.GalleryRepository
 import com.projector.launcher.core.media.LockMediaState
+import com.projector.launcher.core.remote.WebRemoteServer
+import com.projector.launcher.core.storage.StorageAnalyzer
+import com.projector.launcher.core.storage.StorageFormat
+import com.projector.launcher.core.weather.WeatherService
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import com.projector.launcher.core.perf.DebugLimitsConfig
 import com.projector.launcher.core.perf.DynamicFpsGovernor
 import com.projector.launcher.core.perf.GlassBendPreset
@@ -101,19 +120,18 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * PIC projector launcher (`v0.02.000`):
+ * PIC projector launcher (`v2.00.000`):
  * - Real-time `QWEA0/Liquid-Glass-Android` SDF refraction, dispersion & sensor-driven specular
- * - Live processor / FPS / frame-ms / CPU% / RAM telemetry (zero pre-rendering on Lock Screen)
- * - 3-screen flow with fluid spring transitions: Lock Screen -> PIN/Pattern Dots -> Home
- * - Toggleable Lock Screen media player & Bluetooth RSSI phone proximity auto-unlock (PIN fallback)
- * - Extended Home (Recommended Shows with clean open-in animation, Most Used Apps, HDMI & Cast)
- * - Real 2-pane Liquid Glass Settings (no `Tv` tab)
+ * - Pre-Render Fast Mode (disk-cached artwork, scaled wallpapers, detached 3D layers & 3× glass)
+ * - Universal Search, Optional Live Weather Pill, Built-In Gallery & Storage Manager
+ * - Subtle synthesized water/glass UI sounds, low-CPU Screensavers, Liquid Water-Drop HUD
+ * - On-device QR-paired Phone Web Remote (0 background threads/sockets when stopped)
  */
 class MainActivity : Activity() {
 
     private enum class HomeTab { HOME, APPS, HDMI, SETTINGS }
     private enum class EditorTab { IMAGE, DEPTH, POSITION, STYLE }
-    private enum class SettingsCategory { DISPLAY_LOCK, PICTURE_COLOR, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES, DEBUG_LIMITS }
+    private enum class SettingsCategory { DISPLAY_LOCK, PICTURE_COLOR, TASTE, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES, DEBUG_LIMITS }
     private enum class AppFilter(val label: String, val category: AppCategory?) {
         ALL("All", null),
         PINNED("Pinned", null),
@@ -130,7 +148,56 @@ class MainActivity : Activity() {
     private lateinit var recommendations: RecommendationEngine
     private var ratingDialog: RatingDialog? = null
     private lateinit var perfMonitor: RealtimePerfMonitor
+    private lateinit var soundEngine: LiquidSoundEngine
+    private lateinit var weatherService: WeatherService
+    private lateinit var webRemoteServer: WebRemoteServer
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var liquidDropHud: LiquidDropHudView
+    private lateinit var screensaverView: ScreensaverView
+    private lateinit var txtHomeWeather: TextView
+    private lateinit var txtLockWeather: TextView
+    private lateinit var btnOpenSearch: TextView
+
+    // v2 Overlays: Universal Search, Storage Manager, Gallery, Phone Web Remote
+    private lateinit var searchOverlay: View
+    private lateinit var etUniversalSearch: EditText
+    private lateinit var txtSearchStatus: TextView
+    private lateinit var searchAppsContainer: LinearLayout
+    private lateinit var searchShowsContainer: LinearLayout
+    private lateinit var storageOverlay: View
+    private lateinit var txtStorageSummary: TextView
+    private lateinit var pbStorageUsage: ProgressBar
+    private lateinit var txtCacheBreakdown: TextView
+    private lateinit var storageAppsList: LinearLayout
+    private lateinit var galleryOverlay: View
+    private lateinit var btnGalleryAll: TextView
+    private lateinit var btnGalleryPhotos: TextView
+    private lateinit var btnGalleryVideos: TextView
+    private lateinit var txtGalleryStatus: TextView
+    private lateinit var rvGallery: RecyclerView
+    private lateinit var galleryViewerOverlay: View
+    private lateinit var imgGalleryFull: ImageView
+    private lateinit var vvGalleryPlayer: VideoView
+    private lateinit var txtViewerTitle: TextView
+    private lateinit var btnViewerPlayPause: TextView
+    private lateinit var webRemoteOverlay: View
+    private lateinit var imgRemoteQr: ImageView
+    private lateinit var txtRemoteStatus: TextView
+    private lateinit var txtRemoteUrl: TextView
+    private lateinit var txtRemoteToken: TextView
+    private lateinit var btnToggleWebRemote: TextView
+
+    private lateinit var galleryAdapter: GalleryAdapter
+    private var galleryItems: List<GalleryItem> = emptyList()
+    private var filteredGalleryItems: List<GalleryItem> = emptyList()
+    private var galleryFilter: GalleryMediaType? = null
+    private var currentViewerIndex = -1
+    private var viewerPhotoBitmap: Bitmap? = null
+    private var remoteQrBitmap: Bitmap? = null
+    private var searchJob: Job? = null
+    private var idleScreensaverJob: Job? = null
+    private var lastFastModeState: Boolean = false
 
     private lateinit var rootFrame: View
     private lateinit var homeBackdropScrim: View
@@ -274,6 +341,13 @@ class MainActivity : Activity() {
         color = ColorManager.get(this)
         recommendations = RecommendationEngine.get(this)
         perfMonitor = RealtimePerfMonitor(this)
+        soundEngine = LiquidSoundEngine(engine.displayPrefs.value.uiSoundsEnabled)
+        weatherService = WeatherService(this)
+        webRemoteServer = WebRemoteServer(
+            onCommand = { action, value -> runOnUiThread { handleWebRemoteCommand(action, value) } },
+            stateProvider = { buildWebRemoteStateJson() }
+        )
+        lastFastModeState = engine.preRenderCache.fastModeEnabled
 
         bindViews()
         setupLiquidGlass()
@@ -318,6 +392,11 @@ class MainActivity : Activity() {
         uiScope.launch {
             engine.preRenderCache.progress.collectLatest {
                 latestPreRender = it
+                if (it.fastModeEnabled != lastFastModeState) {
+                    lastFastModeState = it.fastModeEnabled
+                    applyDebugLimits(engine.debugLimits.value)
+                    renderPerf(latestPerf)
+                }
                 if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK) || isSettingsShowing(SettingsCategory.DEBUG_LIMITS)) {
                     renderSettingsCategory()
                 }
@@ -464,6 +543,44 @@ class MainActivity : Activity() {
         btnToggleDate = findViewById(R.id.btnToggleDate)
         btnToggleMediaPlayer = findViewById(R.id.btnToggleMediaPlayer)
         dimOverlay = findViewById(R.id.dimOverlay)
+        liquidDropHud = findViewById(R.id.liquidDropHud)
+        screensaverView = findViewById(R.id.screensaverView)
+        txtHomeWeather = findViewById(R.id.txtHomeWeather)
+        txtLockWeather = findViewById(R.id.txtLockWeather)
+        btnOpenSearch = findViewById(R.id.btnOpenSearch)
+
+        searchOverlay = findViewById(R.id.searchOverlay)
+        etUniversalSearch = findViewById(R.id.etUniversalSearch)
+        txtSearchStatus = findViewById(R.id.txtSearchStatus)
+        searchAppsContainer = findViewById(R.id.searchAppsContainer)
+        searchShowsContainer = findViewById(R.id.searchShowsContainer)
+
+        storageOverlay = findViewById(R.id.storageOverlay)
+        txtStorageSummary = findViewById(R.id.txtStorageSummary)
+        pbStorageUsage = findViewById(R.id.pbStorageUsage)
+        txtCacheBreakdown = findViewById(R.id.txtCacheBreakdown)
+        storageAppsList = findViewById(R.id.storageAppsList)
+
+        galleryOverlay = findViewById(R.id.galleryOverlay)
+        btnGalleryAll = findViewById(R.id.btnGalleryAll)
+        btnGalleryPhotos = findViewById(R.id.btnGalleryPhotos)
+        btnGalleryVideos = findViewById(R.id.btnGalleryVideos)
+        txtGalleryStatus = findViewById(R.id.txtGalleryStatus)
+        rvGallery = findViewById(R.id.rvGallery)
+        galleryViewerOverlay = findViewById(R.id.galleryViewerOverlay)
+        imgGalleryFull = findViewById(R.id.imgGalleryFull)
+        vvGalleryPlayer = findViewById(R.id.vvGalleryPlayer)
+        txtViewerTitle = findViewById(R.id.txtViewerTitle)
+        btnViewerPlayPause = findViewById(R.id.btnViewerPlayPause)
+
+        webRemoteOverlay = findViewById(R.id.webRemoteOverlay)
+        imgRemoteQr = findViewById(R.id.imgRemoteQr)
+        txtRemoteStatus = findViewById(R.id.txtRemoteStatus)
+        txtRemoteUrl = findViewById(R.id.txtRemoteUrl)
+        txtRemoteToken = findViewById(R.id.txtRemoteToken)
+        btnToggleWebRemote = findViewById(R.id.btnToggleWebRemote)
+
+        wireV2Overlays()
 
         txtVersion.text = "v${BuildConfig.VERSION_NAME}"
 
@@ -482,6 +599,7 @@ class MainActivity : Activity() {
         setCats = mapOf(
             SettingsCategory.DISPLAY_LOCK to findViewById(R.id.setCatDisplay),
             SettingsCategory.PICTURE_COLOR to findViewById(R.id.setCatPicture),
+            SettingsCategory.TASTE to findViewById(R.id.setCatTaste),
             SettingsCategory.SECURITY_PROXIMITY to findViewById(R.id.setCatSecurity),
             SettingsCategory.WIFI to findViewById(R.id.setCatWifi),
             SettingsCategory.BLUETOOTH to findViewById(R.id.setCatBluetooth),
@@ -528,7 +646,11 @@ class MainActivity : Activity() {
         glass.refractionFalloff = bend.falloff
         glass.dispersionStrength = bend.dispersion
         glass.saturation = 155f
-        glass.downsampleScale = limits.glassDownsampleScale()
+        glass.downsampleScale = if (engine.preRenderCache.fastModeEnabled) {
+            maxOf(3, limits.glassDownsampleScale())
+        } else {
+            limits.glassDownsampleScale()
+        }
         glass.debugApiLevelCap = limits.glassPipeline.apiCap
         val extraContrast = if (glass === glassSettingsSidebar || glass === glassSettingsDetail || glass === glassEditorDock) {
             0.10f
@@ -546,9 +668,12 @@ class MainActivity : Activity() {
     }
 
     private fun applyDisplayPrefs(prefs: DisplayPrefs) {
+        soundEngine.enabled = prefs.uiSoundsEnabled
         applyThemeMode(prefs.themeMode)
         applySeriesBackdropMode(prefs.seriesBackdropMode)
-        if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK)) {
+        refreshWeatherIfEnabled(force = false)
+        resetIdleScreensaverTimer()
+        if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK) || isSettingsShowing(SettingsCategory.AUDIO)) {
             renderSettingsCategory()
         }
     }
@@ -786,6 +911,8 @@ class MainActivity : Activity() {
         engine.launcher.refresh()
         engine.lockMedia.refresh()
         engine.resetIdleTimer()
+        resetIdleScreensaverTimer()
+        refreshWeatherIfEnabled(force = false)
         perfMonitor.start { glassTierLabel() }
         val stage = engine.lockScreen.state.value.stage
         if (stage == LockStage.CLOCK) {
@@ -800,6 +927,7 @@ class MainActivity : Activity() {
             ScreenTransitionAnimator.animateAppCloseReturn(homeContainer, panes[currentTab], glassNavRail)
         }
         recommendations.update { it.returned(System.currentTimeMillis()) }
+        if (isSettingsShowing(SettingsCategory.TASTE)) renderSettingsCategory()
         uiScope.launch { askForRating() }
     }
 
@@ -815,6 +943,13 @@ class MainActivity : Activity() {
     override fun onPause() {
         perfMonitor.stop()
         engine.pauseIdleTimer()
+        idleScreensaverJob?.cancel()
+        screensaverView.stop()
+        liquidDropHud.cancelAndHide()
+        try {
+            if (vvGalleryPlayer.isPlaying) vvGalleryPlayer.stopPlayback()
+        } catch (_: Exception) {
+        }
         engine.proximity.stopMonitoring()
         animatedDepthJob?.cancel()
         stopHomeBackdropDrift()
@@ -837,11 +972,96 @@ class MainActivity : Activity() {
         super.onUserInteraction()
         lastDynamicInteractionMs = SystemClock.uptimeMillis()
         engine.notifyUserInteraction()
+        resetIdleScreensaverTimer()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN && screensaverView.isRunning) {
+            screensaverView.stop()
+            resetIdleScreensaverTimer()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             lastDynamicInteractionMs = SystemClock.uptimeMillis()
+            if (screensaverView.isRunning) {
+                screensaverView.stop()
+                resetIdleScreensaverTimer()
+                return true
+            }
+            resetIdleScreensaverTimer()
+
+            // Hardware / remote volume keys trigger the Liquid Water-Drop HUD!
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
+                    engine.launcher.refreshStatusOnly()
+                    val vol = engine.launcher.state.value.status.volumePercent
+                    liquidDropHud.showVolume(vol, muted = false)
+                    soundEngine.playFocus()
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
+                    engine.launcher.refreshStatusOnly()
+                    val vol = engine.launcher.state.value.status.volumePercent
+                    liquidDropHud.showVolume(vol, muted = vol == 0)
+                    soundEngine.playFocus()
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                    engine.launcher.systemController.toggleMute()
+                    engine.launcher.refreshStatusOnly()
+                    val vol = engine.launcher.state.value.status.volumePercent
+                    liquidDropHud.showVolume(vol, muted = vol == 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_SEARCH -> {
+                    if (engine.lockScreen.state.value.stage == LockStage.UNLOCKED) {
+                        showSearchOverlay()
+                        return true
+                    }
+                }
+            }
+        }
+
+        if (galleryViewerOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                closeGalleryViewer()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (galleryOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                hideGalleryOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (storageOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                hideStorageOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (searchOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                hideSearchOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (webRemoteOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                hideWebRemoteOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
         }
         if (iconEditorOverlay.visibility == View.VISIBLE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -971,6 +1191,10 @@ class MainActivity : Activity() {
             } else {
                 showToast("Could not read selected image")
             }
+        } else if (requestCode == REQ_RECOMMENDATIONS && resultCode == RecommendationsActivity.RESULT_OPEN_SETTINGS) {
+            selectTab(HomeTab.SETTINGS)
+            selectSettingsCategory(SettingsCategory.TASTE)
+            setCats[SettingsCategory.TASTE]?.requestFocus()
         } else if (requestCode == REQ_PICK_CUSTOM_ICON && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             val pkg = editingIconPackage ?: return
@@ -1033,7 +1257,8 @@ class MainActivity : Activity() {
             onClick = { item -> launchShow(item) },
             onSeeAllClick = {
                 returningFromExternalApp = true
-                startActivity(Intent(this, RecommendationsActivity::class.java))
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(this, RecommendationsActivity::class.java), REQ_RECOMMENDATIONS)
             }
         )
 
@@ -1135,10 +1360,12 @@ class MainActivity : Activity() {
     private fun wireNavTabs() {
         for ((tab, view) in navTabs) {
             view.setOnClickListener {
+                soundEngine.playClick()
                 FluidViewPhysics.kickEnergy(view, 0.7f)
                 selectTab(tab)
             }
             view.setOnFocusChangeListener { v, focused ->
+                if (focused) soundEngine.playFocus()
                 FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
                 glassNavRail.invalidate()
             }
@@ -1358,8 +1585,71 @@ class MainActivity : Activity() {
                     }
                 )
                 settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Live Weather Pill",
+                        "Optional Open-Meteo weather (0 network calls when Off · 30m cache)",
+                        if (engine.displayPrefs.value.showWeatherPill) "On" else "Off"
+                    ) {
+                        engine.updateDisplayPrefs { p -> p.copy(showWeatherPill = !p.showWeatherPill) }
+                        if (engine.displayPrefs.value.showWeatherPill) {
+                            refreshWeatherIfEnabled(force = true)
+                        }
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Screensaver Mode",
+                        "Low-CPU idle screen (Floating Clock / Liquid Ripples / Photo Slideshow)",
+                        engine.displayPrefs.value.screensaverMode.label
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val modes = ScreensaverMode.entries
+                            p.copy(screensaverMode = modes[(modes.indexOf(p.screensaverMode) + 1) % modes.size])
+                        }
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Preview Screensaver",
+                        "Launch the active screensaver right now (press any key to exit)",
+                        "Preview"
+                    ) {
+                        startScreensaverPreview()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Gallery (Photos & Videos)",
+                        "Browse local photos/videos and set any photo as Lock Wallpaper",
+                        "Open"
+                    ) {
+                        showGalleryOverlay()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Storage Manager",
+                        "View device usage, PIC cache breakdown, and largest apps",
+                        "Open"
+                    ) {
+                        showStorageOverlay()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Phone Web Remote (QR Code)",
+                        "Control PIC from iPhone/Android browser (0 CPU when stopped)",
+                        if (webRemoteServer.isRunning) "Running" else "Off"
+                    ) {
+                        showWebRemoteOverlay()
+                    }
+                )
+                settingsRowsContainer.addView(
                     createSettingRow("Night Dimmer", "Software brightness overlay for dark rooms", if (dimPct == 0) "Off" else "$dimPct%") {
-                        engine.cycleNightDim()
+                        val nextDim = engine.cycleNightDim()
+                        liquidDropHud.showBrightness(((1f - nextDim) * 100f).roundToInt(), if (nextDim <= 0.01f) "Brightness" else "Night Dim")
                         renderSettingsCategory()
                     }
                 )
@@ -1378,6 +1668,8 @@ class MainActivity : Activity() {
             }
 
             SettingsCategory.PICTURE_COLOR -> renderPictureSettings()
+
+            SettingsCategory.TASTE -> renderTasteSettings()
 
             SettingsCategory.SECURITY_PROXIMITY -> {
                 txtSettingsTitle.text = "Security & Proximity"
@@ -1533,6 +1825,8 @@ class MainActivity : Activity() {
                     createSettingRow("Volume Up", "Increase media volume by 1 step", "+") {
                         engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
                         engine.launcher.refreshStatusOnly()
+                        val nextVol = engine.launcher.state.value.status.volumePercent
+                        liquidDropHud.showVolume(nextVol, muted = false)
                         renderSettingsCategory()
                     }
                 )
@@ -1540,6 +1834,8 @@ class MainActivity : Activity() {
                     createSettingRow("Volume Down", "Decrease media volume by 1 step", "-") {
                         engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
                         engine.launcher.refreshStatusOnly()
+                        val nextVol = engine.launcher.state.value.status.volumePercent
+                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0)
                         renderSettingsCategory()
                     }
                 )
@@ -1547,6 +1843,19 @@ class MainActivity : Activity() {
                     createSettingRow("Mute / Unmute", "Toggle audio output mute", if (vol == 0) "Muted" else "$vol%") {
                         engine.launcher.systemController.toggleMute()
                         engine.launcher.refreshStatusOnly()
+                        val nextVol = engine.launcher.state.value.status.volumePercent
+                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0)
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Liquid UI Sounds",
+                        "Subtle synthesized water/glass chimes on focus, click, back & unlock",
+                        if (engine.displayPrefs.value.uiSoundsEnabled) "On" else "Off"
+                    ) {
+                        engine.updateDisplayPrefs { p -> p.copy(uiSoundsEnabled = !p.uiSoundsEnabled) }
+                        if (engine.displayPrefs.value.uiSoundsEnabled) soundEngine.playUnlock()
                         renderSettingsCategory()
                     }
                 )
@@ -1649,6 +1958,18 @@ class MainActivity : Activity() {
                                 showToast("Pre-render cache ready!")
                             }
                         }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Pre-Render Fast Mode",
+                        "Uses 3× glass downsample + disk-cached wallpapers & all 12 shows",
+                        if (engine.preRenderCache.fastModeEnabled) "On" else "Off"
+                    ) {
+                        engine.preRenderCache.setFastMode(!engine.preRenderCache.fastModeEnabled)
+                        applyDebugLimits(engine.debugLimits.value)
+                        renderPerf(latestPerf)
+                        renderSettingsCategory()
                     }
                 )
                 settingsRowsContainer.addView(
@@ -1776,6 +2097,99 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun renderTasteSettings() {
+        txtSettingsTitle.text = "Taste & Watching"
+        txtSettingsSubtitle.text = "Connect your apps so recommendations learn from what you watch"
+        val log = recommendations.log.value
+
+        fun row(title: String, subtitle: String, badge: String, onClick: () -> Unit) {
+            settingsRowsContainer.addView(createSettingRow(title, subtitle, badge, onClick))
+        }
+
+        val detects = recommendations.canDetectPlayback()
+        row(
+            "Detect in Apps",
+            if (detects) "Notices finished titles in apps that share what they play" else "Needs notification access. Notifications are never read",
+            if (detects) "On" else "Turn on"
+        ) { openWatchDetectionSettings() }
+        val browserReady = PicWebView.canDetect()
+        row(
+            "Detect in Browser",
+            if (browserReady) "Notices long videos you play in the built-in browser" else "This projector's web engine is too old for this",
+            if (!browserReady) "Unavailable" else if (recommendations.browserDetection) "On" else "Off"
+        ) {
+            if (browserReady) {
+                recommendations.browserDetection = !recommendations.browserDetection
+                renderSettingsCategory()
+            }
+        }
+
+        val installed = recommendations.installedServices().keys
+        StreamingService.entries
+            .filter { it.history != null || it in installed }
+            .sortedByDescending { it.history != null }
+            .forEach { service ->
+                if (service.history == null) {
+                    row(service.label, "No history page to import. Detected while it plays, if the app shares it", "Installed") {
+                        showToast("${service.label} has no history to import. Log titles by hand if it is not detected")
+                    }
+                    return@forEach
+                }
+                val synced = log.connections[service.code]
+                row(
+                    service.label,
+                    when (synced) {
+                        null -> "Sign in once to import what you've watched"
+                        0L -> "The sign-in expired"
+                        else -> "New titles are imported once a day. ${log.seen.count { it.source == service.label }} waiting for your rating"
+                    },
+                    when (synced) {
+                        null -> "Connect"
+                        0L -> "Sign in again"
+                        else -> "Connected"
+                    }
+                ) {
+                    returningFromExternalApp = true
+                    startActivity(BrowserActivity.connect(this, service))
+                }
+            }
+
+        row("Log What You Watched", "Search any movie or series and rate it", "${log.ratings.size} rated") {
+            returningFromExternalApp = true
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(this, RecommendationsActivity::class.java).putExtra(RecommendationsActivity.EXTRA_LOG, true),
+                REQ_RECOMMENDATIONS
+            )
+        }
+        row("Delete All My Data", "Ratings, watch history, connections and browser sign-ins", "Delete") { confirmDeleteTaste() }
+    }
+
+    private fun openWatchDetectionSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            returningFromExternalApp = true
+            showToast("Allow Projector Launcher so it can see when a title ends")
+        } catch (_: ActivityNotFoundException) {
+            showToast("This projector hides that setting. Run tools/enable-watch-detection.ps1 on a PC")
+        }
+    }
+
+    private fun confirmDeleteTaste() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Delete all your taste data?")
+            .setMessage("This removes your ratings, watch history and connections, and signs you out of every site in the browser. It can't be undone.")
+            .setNegativeButton("Keep", null)
+            .setPositiveButton("Delete") { _, _ ->
+                recommendations.deleteAll()
+                PicWebView.deleteAllData(this)
+                renderSettingsCategory()
+                showToast("All taste data deleted")
+            }
+            .show()
+            .getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+    }
+
     private fun openCalibration(roomOnly: Boolean) {
         returningFromExternalApp = true
         startActivity(
@@ -1836,10 +2250,12 @@ class MainActivity : Activity() {
             })
 
             setOnFocusChangeListener { v, focused ->
+                if (focused) soundEngine.playFocus()
                 FluidViewPhysics.springScale(v, if (focused) 1.015f else 1.0f)
                 glassSettingsDetail.invalidate()
             }
             setOnClickListener { v ->
+                soundEngine.playClick()
                 FluidViewPhysics.kickEnergy(v, 0.55f)
                 onClick()
             }
@@ -2416,7 +2832,8 @@ class MainActivity : Activity() {
             limits.dynamicFpsEnabled,
             limits.fpsCap
         )
-        txtPerfHud.text = "LIVE ${p.glassTier} · ${p.fps}fps ($hzTag) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
+        val fastTag = if (engine.preRenderCache.fastModeEnabled) " · FAST" else ""
+        txtPerfHud.text = "LIVE ${p.glassTier}$fastTag · ${p.fps}fps ($hzTag) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
 
         val activeOpt = engine.wallpapers.getActiveOption()
         val modeTag = when {
@@ -2577,6 +2994,19 @@ class MainActivity : Activity() {
                 showToast("No AirPlay/Mirroring app detected yet")
             }
         })
+        homeHdmiRow.addView(createHomeInputGlassCard("Browser", "Watch and search the web") {
+            returningFromExternalApp = true
+            startActivity(BrowserActivity.intent(this))
+        })
+        homeHdmiRow.addView(createHomeInputGlassCard("Gallery", "Local photos & videos") {
+            showGalleryOverlay()
+        })
+        homeHdmiRow.addView(createHomeInputGlassCard("Storage", "Disk usage & PIC cache") {
+            showStorageOverlay()
+        })
+        homeHdmiRow.addView(createHomeInputGlassCard("Phone Remote", "QR mobile web control") {
+            showWebRemoteOverlay()
+        })
         homeHdmiRow.addView(createHomeInputGlassCard("Lock Screen", "Depth clock & media controls") {
             engine.lockManually()
         })
@@ -2618,10 +3048,12 @@ class MainActivity : Activity() {
         }
         glass.addView(inner)
         glass.setOnFocusChangeListener { v, focused ->
+            if (focused) soundEngine.playFocus()
             FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
             glass.invalidate()
         }
         glass.setOnClickListener { v ->
+            soundEngine.playClick()
             FluidViewPhysics.kickEnergy(v, 0.75f)
             onClick()
         }
@@ -2851,6 +3283,9 @@ class MainActivity : Activity() {
             }
 
             LockStage.UNLOCKED -> {
+                if (prev == LockStage.CLOCK || prev == LockStage.PIN_PAD) {
+                    soundEngine.playUnlock()
+                }
                 animatedLockWallpaper.setActive(false)
                 animatedLockForeground.running = false
                 animatedDepthJob?.cancel()
@@ -2905,6 +3340,20 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         ratingDialog?.dismiss()
+        searchJob?.cancel()
+        idleScreensaverJob?.cancel()
+        screensaverView.stop()
+        liquidDropHud.cancelAndHide()
+        try {
+            if (vvGalleryPlayer.isPlaying) vvGalleryPlayer.stopPlayback()
+        } catch (_: Exception) {
+        }
+        webRemoteServer.stop()
+        soundEngine.release()
+        viewerPhotoBitmap?.takeIf { !it.isRecycled }?.recycle()
+        viewerPhotoBitmap = null
+        remoteQrBitmap?.takeIf { !it.isRecycled }?.recycle()
+        remoteQrBitmap = null
         animatedDepthJob?.cancel()
         stopHomeBackdropDrift()
         uiScope.cancel()
@@ -2923,6 +3372,596 @@ class MainActivity : Activity() {
         wallpaperThumbs.values.forEach { if (!it.isRecycled) it.recycle() }
         wallpaperThumbs.clear()
         super.onDestroy()
+    }
+
+    // =========================================================================
+    // v2.00.000 SUBSYSTEMS: Search, Weather, Screensaver, Storage, Gallery, QR Remote
+    // =========================================================================
+
+    private fun wireV2Overlays() {
+        btnOpenSearch.setOnClickListener {
+            soundEngine.playClick()
+            showSearchOverlay()
+        }
+
+        screensaverView.onDismissRequest = {
+            soundEngine.playBack()
+            screensaverView.stop()
+            resetIdleScreensaverTimer()
+        }
+
+        // Universal Search
+        findViewById<View>(R.id.btnCloseSearch).setOnClickListener { hideSearchOverlay() }
+        findViewById<View>(R.id.btnSearchGo).setOnClickListener {
+            performUniversalSearch(etUniversalSearch.text?.toString().orEmpty())
+        }
+        etUniversalSearch.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                performUniversalSearch(etUniversalSearch.text?.toString().orEmpty())
+                true
+            } else {
+                false
+            }
+        }
+        etUniversalSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString().orEmpty()
+                renderLocalSearchApps(q)
+                searchJob?.cancel()
+                if (q.trim().length >= 2) {
+                    searchJob = uiScope.launch {
+                        delay(320L)
+                        performShowSearch(q.trim())
+                    }
+                } else {
+                    searchShowsContainer.removeAllViews()
+                    txtSearchStatus.text = "Type at least 2 characters to search TV shows online"
+                }
+            }
+        })
+
+        // Storage Manager
+        findViewById<View>(R.id.btnCloseStorage).setOnClickListener { hideStorageOverlay() }
+        findViewById<View>(R.id.btnClearPicCache).setOnClickListener {
+            soundEngine.playClick()
+            uiScope.launch {
+                val freed = withContext(Dispatchers.IO) {
+                    StorageAnalyzer.clearAllPicCaches(this@MainActivity, engine)
+                }
+                showToast("Freed ${StorageFormat.formatBytes(freed)}")
+                refreshStorageReport()
+            }
+        }
+
+        // Built-in Gallery
+        galleryAdapter = GalleryAdapter { item -> openGalleryViewer(item) }
+        rvGallery.layoutManager = GridLayoutManager(this, 4)
+        rvGallery.adapter = galleryAdapter
+        findViewById<View>(R.id.btnCloseGallery).setOnClickListener { hideGalleryOverlay() }
+        btnGalleryAll.setOnClickListener { applyGalleryFilter(null) }
+        btnGalleryPhotos.setOnClickListener { applyGalleryFilter(GalleryMediaType.PHOTO) }
+        btnGalleryVideos.setOnClickListener { applyGalleryFilter(GalleryMediaType.VIDEO) }
+
+        findViewById<View>(R.id.btnViewerClose).setOnClickListener { closeGalleryViewer() }
+        findViewById<View>(R.id.btnViewerPrev).setOnClickListener { stepGalleryViewer(-1) }
+        findViewById<View>(R.id.btnViewerNext).setOnClickListener { stepGalleryViewer(+1) }
+        btnViewerPlayPause.setOnClickListener {
+            try {
+                if (vvGalleryPlayer.isPlaying) {
+                    vvGalleryPlayer.pause()
+                    btnViewerPlayPause.text = "Play"
+                } else {
+                    vvGalleryPlayer.start()
+                    btnViewerPlayPause.text = "Pause"
+                }
+            } catch (_: Exception) {
+            }
+        }
+        findViewById<View>(R.id.btnViewerSetWallpaper).setOnClickListener {
+            val item = filteredGalleryItems.getOrNull(currentViewerIndex) ?: return@setOnClickListener
+            if (item.type != GalleryMediaType.PHOTO) {
+                showToast("Select a photo to set as Lock Wallpaper")
+                return@setOnClickListener
+            }
+            val imported = engine.importWallpaperUri(Uri.fromFile(File(item.path)))
+            if (imported != null) {
+                showToast("Lock wallpaper set: ${imported.label}")
+            } else {
+                showToast("Could not set wallpaper from this image")
+            }
+        }
+
+        // On-Device Phone Web Remote
+        findViewById<View>(R.id.btnCloseWebRemote).setOnClickListener { hideWebRemoteOverlay() }
+        btnToggleWebRemote.setOnClickListener {
+            soundEngine.playClick()
+            if (webRemoteServer.isRunning) {
+                webRemoteServer.stop()
+                showToast("Phone Web Remote stopped")
+            } else {
+                if (webRemoteServer.start()) {
+                    showToast("Web Remote started on port ${webRemoteServer.actualPort}")
+                } else {
+                    showToast("Could not start Web Remote server")
+                }
+            }
+            refreshWebRemoteUi()
+        }
+    }
+
+    private fun refreshWeatherIfEnabled(force: Boolean) {
+        val enabled = engine.displayPrefs.value.showWeatherPill
+        if (!enabled) {
+            txtHomeWeather.visibility = View.GONE
+            txtLockWeather.visibility = View.GONE
+            return
+        }
+        weatherService.getCached()?.let { cached ->
+            val label = cached.pillText()
+            txtHomeWeather.text = label
+            txtLockWeather.text = label
+            txtHomeWeather.visibility = View.VISIBLE
+            txtLockWeather.visibility = View.VISIBLE
+        }
+        uiScope.launch {
+            val snap = weatherService.fetchIfEnabled(enabled = true, force = force) ?: return@launch
+            if (!engine.displayPrefs.value.showWeatherPill) return@launch
+            val label = snap.pillText()
+            txtHomeWeather.text = label
+            txtLockWeather.text = label
+            txtHomeWeather.visibility = View.VISIBLE
+            txtLockWeather.visibility = View.VISIBLE
+        }
+    }
+
+    private fun resetIdleScreensaverTimer() {
+        idleScreensaverJob?.cancel()
+        val mode = engine.displayPrefs.value.screensaverMode
+        if (mode == ScreensaverMode.OFF) return
+        if (engine.lockScreen.state.value.stage != LockStage.UNLOCKED) return
+        idleScreensaverJob = uiScope.launch {
+            delay(SCREENSAVER_IDLE_MS)
+            if (engine.displayPrefs.value.screensaverMode != ScreensaverMode.OFF &&
+                engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
+                !isAnyModalOverlayOpen()
+            ) {
+                startScreensaverPreview()
+            }
+        }
+    }
+
+    private fun isAnyModalOverlayOpen(): Boolean =
+        searchOverlay.visibility == View.VISIBLE ||
+            storageOverlay.visibility == View.VISIBLE ||
+            galleryOverlay.visibility == View.VISIBLE ||
+            webRemoteOverlay.visibility == View.VISIBLE ||
+            iconEditorOverlay.visibility == View.VISIBLE ||
+            allShowsOverlay.visibility == View.VISIBLE ||
+            wallpaperOverlay.visibility == View.VISIBLE
+
+    private fun startScreensaverPreview() {
+        val mode = engine.displayPrefs.value.screensaverMode
+        val effective = if (mode == ScreensaverMode.OFF) ScreensaverMode.FLOATING_CLOCK else mode
+        if (effective == ScreensaverMode.PHOTO_FRAME) {
+            uiScope.launch {
+                val media = GalleryRepository.scanMedia(this@MainActivity, maxItems = 40)
+                    .filter { it.type == GalleryMediaType.PHOTO }
+                    .map { it.path }
+                screensaverView.start(effective, media)
+            }
+        } else {
+            screensaverView.start(effective)
+        }
+    }
+
+    private fun showSearchOverlay(prefill: String = "") {
+        searchOverlay.alpha = 0f
+        searchOverlay.visibility = View.VISIBLE
+        searchOverlay.animate().alpha(1f).setDuration(200).start()
+        etUniversalSearch.setText(prefill)
+        etUniversalSearch.setSelection(prefill.length)
+        renderLocalSearchApps(prefill)
+        if (prefill.trim().length >= 2) performUniversalSearch(prefill)
+        etUniversalSearch.requestFocus()
+    }
+
+    private fun hideSearchOverlay() {
+        searchJob?.cancel()
+        soundEngine.playBack()
+        searchOverlay.animate().alpha(0f).setDuration(160).withEndAction {
+            searchOverlay.visibility = View.GONE
+            btnOpenSearch.requestFocus()
+        }.start()
+    }
+
+    private fun performUniversalSearch(raw: String) {
+        val q = raw.trim()
+        renderLocalSearchApps(q)
+        if (q.isEmpty()) return
+        searchJob?.cancel()
+        searchJob = uiScope.launch { performShowSearch(q) }
+    }
+
+    private fun renderLocalSearchApps(query: String) {
+        searchAppsContainer.removeAllViews()
+        val q = query.trim().lowercase(Locale.ROOT)
+        val matches = if (q.isEmpty()) {
+            latestAllApps.take(8)
+        } else {
+            latestAllApps.filter {
+                it.label.lowercase(Locale.ROOT).contains(q) ||
+                    it.packageName.lowercase(Locale.ROOT).contains(q)
+            }.take(10)
+        }
+        if (matches.isEmpty()) {
+            searchAppsContainer.addView(createSettingRow("No matching apps", "Try a different keyword", "") {})
+            return
+        }
+        for (app in matches) {
+            searchAppsContainer.addView(createSettingRow(app.label, app.packageName, "Open") {
+                hideSearchOverlay()
+                if (engine.launcher.launchApp(app.packageName)) {
+                    returningFromExternalApp = true
+                }
+            })
+        }
+    }
+
+    private suspend fun performShowSearch(query: String) {
+        txtSearchStatus.text = "Searching TVMaze for \"$query\"…"
+        val shows = engine.seriesArtwork.searchShows(query, limit = 8)
+        if (isDestroyed || searchOverlay.visibility != View.VISIBLE) return
+        searchShowsContainer.removeAllViews()
+        if (shows.isEmpty()) {
+            txtSearchStatus.text = "No show results for \"$query\""
+            searchShowsContainer.addView(createSettingRow("No shows found", "Check connection or try another title", "") {})
+            return
+        }
+        txtSearchStatus.text = "Found ${shows.size} shows for \"$query\""
+        for (show in shows) {
+            val sub = listOfNotNull(show.year, show.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
+                .ifBlank { "TV Series" }
+            val badge = show.rating?.let { "★ $it" } ?: "Info"
+            searchShowsContainer.addView(createSettingRow(show.showName, sub, badge) {
+                hideSearchOverlay()
+                recommendations.onOpened(show.showName)
+                showToast("Opening ${show.showName}")
+            })
+        }
+    }
+
+    private fun showStorageOverlay() {
+        storageOverlay.alpha = 0f
+        storageOverlay.visibility = View.VISIBLE
+        storageOverlay.animate().alpha(1f).setDuration(200).start()
+        refreshStorageReport()
+        findViewById<View>(R.id.btnCloseStorage).requestFocus()
+    }
+
+    private fun hideStorageOverlay() {
+        soundEngine.playBack()
+        storageOverlay.animate().alpha(0f).setDuration(160).withEndAction {
+            storageOverlay.visibility = View.GONE
+        }.start()
+    }
+
+    private fun refreshStorageReport() {
+        txtStorageSummary.text = "Analyzing storage…"
+        uiScope.launch {
+            val report = StorageAnalyzer.analyze(this@MainActivity)
+            if (isDestroyed) return@launch
+            val o = report.overview
+            val c = report.cache
+            txtStorageSummary.text = "Used ${StorageFormat.formatBytes(o.usedBytes)} / ${StorageFormat.formatBytes(o.totalBytes)} (${o.usedPercent}%) · Free: ${StorageFormat.formatBytes(o.freeBytes)}"
+            pbStorageUsage.progress = o.usedPercent
+            txtCacheBreakdown.text =
+                "PIC Cache ${StorageFormat.formatBytes(c.totalBytes)} — Pre-Render: ${StorageFormat.formatBytes(c.preRenderBytes)} · " +
+                    "Artwork: ${StorageFormat.formatBytes(c.seriesArtBytes)} · Icons: ${StorageFormat.formatBytes(c.iconCacheBytes)} · " +
+                    "Other: ${StorageFormat.formatBytes(c.otherCacheBytes)}"
+            storageAppsList.removeAllViews()
+            for (app in report.apps) {
+                storageAppsList.addView(
+                    createSettingRow(app.label, app.packageName, StorageFormat.formatBytes(app.apkSizeBytes)) {
+                        try {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${app.packageName}")
+                            }
+                            returningFromExternalApp = true
+                            startActivity(intent)
+                        } catch (_: Exception) {
+                            showToast("Unable to open App Info for ${app.label}")
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun showGalleryOverlay() {
+        galleryOverlay.alpha = 0f
+        galleryOverlay.visibility = View.VISIBLE
+        galleryOverlay.animate().alpha(1f).setDuration(200).start()
+        txtGalleryStatus.text = "Scanning wallpapers, Pictures, DCIM, Movies & Download…"
+        uiScope.launch {
+            galleryItems = GalleryRepository.scanMedia(this@MainActivity, maxItems = 120)
+            if (isDestroyed) return@launch
+            applyGalleryFilter(galleryFilter)
+        }
+        findViewById<View>(R.id.btnCloseGallery).requestFocus()
+    }
+
+    private fun hideGalleryOverlay() {
+        closeGalleryViewer()
+        soundEngine.playBack()
+        galleryOverlay.animate().alpha(0f).setDuration(160).withEndAction {
+            galleryOverlay.visibility = View.GONE
+            galleryAdapter.submitList(emptyList())
+        }.start()
+    }
+
+    private fun applyGalleryFilter(filter: GalleryMediaType?) {
+        galleryFilter = filter
+        filteredGalleryItems = if (filter == null) galleryItems else galleryItems.filter { it.type == filter }
+        val buttons = listOf(btnGalleryAll to null, btnGalleryPhotos to GalleryMediaType.PHOTO, btnGalleryVideos to GalleryMediaType.VIDEO)
+        for ((btn, f) in buttons) {
+            val active = f == filter
+            btn.setBackgroundResource(if (active) R.drawable.nav_tab_active_bg else R.drawable.settings_row_bg)
+            btn.setTextColor(if (active) Color.rgb(14, 16, 20) else Color.WHITE)
+        }
+        txtGalleryStatus.text = if (filteredGalleryItems.isEmpty()) {
+            "No media found. Add photos or videos to Pictures / Movies / Wallpapers."
+        } else {
+            "${filteredGalleryItems.size} items · tap to view"
+        }
+        galleryAdapter.submitList(filteredGalleryItems)
+    }
+
+    private fun openGalleryViewer(item: GalleryItem) {
+        currentViewerIndex = filteredGalleryItems.indexOfFirst { it.id == item.id }
+        txtViewerTitle.text = "${item.title} (${StorageFormat.formatBytes(item.sizeBytes)})"
+        galleryViewerOverlay.visibility = View.VISIBLE
+
+        try {
+            if (vvGalleryPlayer.isPlaying) vvGalleryPlayer.stopPlayback()
+        } catch (_: Exception) {
+        }
+        viewerPhotoBitmap?.takeIf { !it.isRecycled }?.recycle()
+        viewerPhotoBitmap = null
+
+        if (item.type == GalleryMediaType.VIDEO) {
+            imgGalleryFull.visibility = View.GONE
+            vvGalleryPlayer.visibility = View.VISIBLE
+            btnViewerPlayPause.visibility = View.VISIBLE
+            btnViewerPlayPause.text = "Pause"
+            vvGalleryPlayer.setVideoURI(Uri.fromFile(File(item.path)))
+            vvGalleryPlayer.setOnPreparedListener { mp -> mp.isLooping = true; vvGalleryPlayer.start() }
+            vvGalleryPlayer.requestFocus()
+        } else {
+            vvGalleryPlayer.visibility = View.GONE
+            btnViewerPlayPause.visibility = View.GONE
+            imgGalleryFull.visibility = View.VISIBLE
+            uiScope.launch {
+                val bmp = GalleryRepository.loadFullPhoto(item.path, 1280, 720)
+                if (isDestroyed || galleryViewerOverlay.visibility != View.VISIBLE) {
+                    bmp?.recycle()
+                    return@launch
+                }
+                viewerPhotoBitmap = bmp
+                imgGalleryFull.setImageBitmap(bmp)
+            }
+            findViewById<View>(R.id.btnViewerSetWallpaper).requestFocus()
+        }
+    }
+
+    private fun stepGalleryViewer(delta: Int) {
+        if (filteredGalleryItems.isEmpty()) return
+        val next = (currentViewerIndex + delta + filteredGalleryItems.size) % filteredGalleryItems.size
+        openGalleryViewer(filteredGalleryItems[next])
+    }
+
+    private fun closeGalleryViewer() {
+        try {
+            if (vvGalleryPlayer.isPlaying) vvGalleryPlayer.stopPlayback()
+            vvGalleryPlayer.setVideoURI(null)
+        } catch (_: Exception) {
+        }
+        imgGalleryFull.setImageDrawable(null)
+        viewerPhotoBitmap?.takeIf { !it.isRecycled }?.recycle()
+        viewerPhotoBitmap = null
+        galleryViewerOverlay.visibility = View.GONE
+    }
+
+    private fun showWebRemoteOverlay() {
+        webRemoteOverlay.alpha = 0f
+        webRemoteOverlay.visibility = View.VISIBLE
+        webRemoteOverlay.animate().alpha(1f).setDuration(200).start()
+        refreshWebRemoteUi()
+        btnToggleWebRemote.requestFocus()
+    }
+
+    private fun hideWebRemoteOverlay() {
+        soundEngine.playBack()
+        webRemoteOverlay.animate().alpha(0f).setDuration(160).withEndAction {
+            webRemoteOverlay.visibility = View.GONE
+        }.start()
+    }
+
+    private fun refreshWebRemoteUi() {
+        if (webRemoteServer.isRunning) {
+            txtRemoteStatus.text = "Running on Wi-Fi · scan QR code with your phone"
+            txtRemoteStatus.setTextColor(Color.rgb(142, 225, 198))
+            txtRemoteUrl.text = webRemoteServer.connectUrl
+            txtRemoteToken.text = "Pairing PIN: ${webRemoteServer.token}"
+            btnToggleWebRemote.text = "Stop Server"
+            remoteQrBitmap?.takeIf { !it.isRecycled }?.recycle()
+            remoteQrBitmap = WebRemoteServer.generateQrBitmap(webRemoteServer.connectUrl, 260)
+            imgRemoteQr.setImageBitmap(remoteQrBitmap)
+        } else {
+            txtRemoteStatus.text = "Stopped (0 CPU / 0 open ports)"
+            txtRemoteStatus.setTextColor(Color.rgb(148, 163, 184))
+            txtRemoteUrl.text = "Tap Start Server to generate QR code"
+            txtRemoteToken.text = "Pairing PIN: ----"
+            btnToggleWebRemote.text = "Start Server"
+            imgRemoteQr.setImageDrawable(null)
+            remoteQrBitmap?.takeIf { !it.isRecycled }?.recycle()
+            remoteQrBitmap = null
+        }
+    }
+
+    private fun buildWebRemoteStateJson(): String {
+        val obj = JSONObject()
+        obj.put("version", BuildConfig.VERSION_NAME)
+        obj.put("vol", engine.launcher.state.value.status.volumePercent)
+        obj.put("tab", currentTab.name)
+        obj.put("theme", engine.displayPrefs.value.themeMode.label)
+        val appsArr = JSONArray()
+        latestAllApps.take(12).forEach { app ->
+            appsArr.put(JSONObject().put("pkg", app.packageName).put("label", app.label))
+        }
+        obj.put("apps", appsArr)
+        return obj.toString()
+    }
+
+    private fun handleWebRemoteCommand(action: String, value: String) {
+        if (screensaverView.isRunning && action != "screensaver") {
+            screensaverView.stop()
+        }
+        when (action) {
+            "up" -> moveFocusInDirection(View.FOCUS_UP)
+            "down" -> moveFocusInDirection(View.FOCUS_DOWN)
+            "left" -> moveFocusInDirection(View.FOCUS_LEFT)
+            "right" -> moveFocusInDirection(View.FOCUS_RIGHT)
+            "ok" -> currentFocus?.performClick()
+            "back" -> handleRemoteBack()
+            "home" -> {
+                if (engine.lockScreen.state.value.stage != LockStage.UNLOCKED) {
+                    engine.lockScreen.unlockImmediate()
+                }
+                selectTab(HomeTab.HOME)
+            }
+            "lock" -> engine.lockManually()
+            "screensaver" -> if (screensaverView.isRunning) screensaverView.stop() else startScreensaverPreview()
+            "vol_up" -> {
+                engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
+                engine.launcher.refreshStatusOnly()
+                liquidDropHud.showVolume(engine.launcher.state.value.status.volumePercent, muted = false)
+            }
+            "vol_down" -> {
+                engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
+                engine.launcher.refreshStatusOnly()
+                val v = engine.launcher.state.value.status.volumePercent
+                liquidDropHud.showVolume(v, muted = v == 0)
+            }
+            "vol_mute" -> {
+                engine.launcher.systemController.toggleMute()
+                engine.launcher.refreshStatusOnly()
+                val v = engine.launcher.state.value.status.volumePercent
+                liquidDropHud.showVolume(v, muted = v == 0)
+            }
+            "dim_cycle" -> {
+                val nextDim = engine.cycleNightDim()
+                liquidDropHud.showBrightness(((1f - nextDim) * 100f).roundToInt(), if (nextDim <= 0.01f) "Brightness" else "Night Dim")
+            }
+            "media_prev" -> engine.lockMedia.previous()
+            "media_play" -> engine.lockMedia.playPause()
+            "media_next" -> engine.lockMedia.next()
+            "tab" -> {
+                val target = HomeTab.entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: return
+                selectTab(target)
+            }
+            "theme" -> {
+                engine.updateDisplayPrefs { p ->
+                    p.copy(themeMode = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK)
+                }
+            }
+            "search" -> showSearchOverlay(value)
+            "launch" -> {
+                if (value.isNotBlank() && engine.launcher.launchApp(value)) {
+                    returningFromExternalApp = true
+                }
+            }
+        }
+    }
+
+    private fun handleRemoteBack() {
+        when {
+            galleryViewerOverlay.visibility == View.VISIBLE -> closeGalleryViewer()
+            galleryOverlay.visibility == View.VISIBLE -> hideGalleryOverlay()
+            storageOverlay.visibility == View.VISIBLE -> hideStorageOverlay()
+            searchOverlay.visibility == View.VISIBLE -> hideSearchOverlay()
+            webRemoteOverlay.visibility == View.VISIBLE -> hideWebRemoteOverlay()
+            iconEditorOverlay.visibility == View.VISIBLE -> hideIconEditorOverlay()
+            allShowsOverlay.visibility == View.VISIBLE -> hideAllShowsOverlay()
+            wallpaperOverlay.visibility == View.VISIBLE -> hideLockEditor()
+            engine.lockScreen.state.value.stage == LockStage.PIN_PAD -> engine.lockScreen.returnToClock()
+            currentTab != HomeTab.HOME -> selectTab(HomeTab.HOME)
+        }
+    }
+
+    private fun moveFocusInDirection(direction: Int) {
+        val current = currentFocus ?: navTabs[currentTab] ?: return
+        val next = current.focusSearch(direction)
+        if (next != null) {
+            next.requestFocus()
+            soundEngine.playFocus()
+        }
+    }
+
+    private class GalleryAdapter(
+        private val onClick: (GalleryItem) -> Unit
+    ) : RecyclerView.Adapter<GalleryAdapter.GalleryViewHolder>() {
+
+        private var items: List<GalleryItem> = emptyList()
+
+        fun submitList(newItems: List<GalleryItem>) {
+            items = newItems
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GalleryViewHolder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_gallery_tile, parent, false)
+            return GalleryViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: GalleryViewHolder, position: Int) {
+            holder.bind(items[position], onClick)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        class GalleryViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            private val imgThumb: ImageView = itemView.findViewById(R.id.imgGalleryThumb)
+            private val txtTitle: TextView = itemView.findViewById(R.id.txtGalleryTitle)
+            private val txtBadge: TextView = itemView.findViewById(R.id.txtGalleryBadge)
+            private var loadJob: Job? = null
+            private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+            fun bind(item: GalleryItem, onClick: (GalleryItem) -> Unit) {
+                loadJob?.cancel()
+                txtTitle.text = item.title
+                txtBadge.visibility = if (item.type == GalleryMediaType.VIDEO) View.VISIBLE else View.GONE
+                imgThumb.setImageDrawable(null)
+                imgThumb.tag = item.id
+                loadJob = scope.launch {
+                    val bmp = GalleryRepository.loadThumbnail(item)
+                    if (bmp != null && imgThumb.tag == item.id) {
+                        imgThumb.setImageBitmap(bmp)
+                    } else {
+                        bmp?.recycle()
+                    }
+                }
+                itemView.setOnFocusChangeListener { v, focused ->
+                    FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
+                }
+                itemView.setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 0.7f)
+                    onClick(item)
+                }
+            }
+        }
     }
 
     private class WallpaperAdapter(
@@ -3173,5 +4212,7 @@ class MainActivity : Activity() {
         private const val REQ_NET_BT_PERMS = 1002
         private const val REQ_HOME_ROLE = 1003
         private const val REQ_PICK_CUSTOM_ICON = 1004
+        private const val REQ_RECOMMENDATIONS = 1005
+        private const val SCREENSAVER_IDLE_MS = 120_000L
     }
 }

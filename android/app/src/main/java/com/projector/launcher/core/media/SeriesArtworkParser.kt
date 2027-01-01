@@ -1,5 +1,6 @@
 package com.projector.launcher.core.media
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class SeriesArtworkInfo(
@@ -96,5 +97,26 @@ object SeriesArtworkParser {
             posterUrl = posterUrl,
             backdropUrl = backdropUrl
         )
+    }
+
+    /**
+     * Parses TVMaze `search/shows?q=<query>` JSON array responses into compact [SeriesArtworkInfo] entries.
+     */
+    fun parseSearchResults(jsonText: String, limit: Int = 8): List<SeriesArtworkInfo> {
+        val arr = try {
+            JSONArray(jsonText)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val results = mutableListOf<SeriesArtworkInfo>()
+        for (i in 0 until arr.length()) {
+            if (results.size >= limit) break
+            val entry = arr.optJSONObject(i) ?: continue
+            val showObj = entry.optJSONObject("show") ?: continue
+            val name = showObj.optString("name", "").trim()
+            if (name.isEmpty()) continue
+            parseShowArtwork(name, showObj.toString())?.let { results.add(it) }
+        }
+        return results
     }
 }

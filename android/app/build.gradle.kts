@@ -10,8 +10,8 @@ android {
         applicationId = "com.projector.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.00.004"
+        versionCode = 10
+        versionName = "2.00.000"
 
         buildConfigField("String", "GITHUB_OWNER", "\"voutebison2-ux\"")
         buildConfigField("String", "GITHUB_REPO", "\"Projector-Ui\"")
@@ -61,6 +61,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.github.QWEA0:liquidglass:v2.0.11")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.webkit:webkit:1.12.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

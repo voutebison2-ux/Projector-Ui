@@ -38,26 +38,46 @@ data class PreRenderProgress(
     val completed: Int = 0,
     val total: Int = 0,
     val statusLabel: String = "Not pre-rendered",
-    val cacheSizeKb: Long = 0L
+    val cacheSizeKb: Long = 0L,
+    val fastModeEnabled: Boolean = false
 )
 
 /**
- * One-tap disk cache for pre-rendering Lock Screen wallpaper depth maps/cutouts
- * and Series detached 3D backgrounds so switching scenes takes ~1-2ms instead of
- * recomputing geodesic depth + guided-filter matting on every launch.
+ * One-tap disk cache for pre-rendering Lock Screen pre-scaled wallpaper JPEGs,
+ * depth maps/cutouts, and ALL Series artwork + detached 3D backgrounds so switching
+ * scenes takes ~1-3ms instead of recomputing depth/matting or re-decoding giant images.
+ * Automatically activates persisted [fastModeEnabled] when pre-render completes.
  */
 class PreRenderCacheManager(context: Context) {
 
-    private val cacheDir = File(context.applicationContext.cacheDir, "prerender_v1").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val cacheDir = File(appContext.cacheDir, "prerender_v1").apply { mkdirs() }
+
+    @Volatile
+    var fastModeEnabled: Boolean = prefs.getBoolean(KEY_FAST_MODE, false)
+        private set
 
     private val _progress = MutableStateFlow(
         PreRenderProgress(
             running = false,
             statusLabel = initialStatusLabel(),
-            cacheSizeKb = computeCacheSizeKb()
+            cacheSizeKb = computeCacheSizeKb(),
+            fastModeEnabled = fastModeEnabled
         )
     )
     val progress: StateFlow<PreRenderProgress> = _progress.asStateFlow()
+
+    fun setFastMode(enabled: Boolean) {
+        fastModeEnabled = enabled
+        prefs.edit().putBoolean(KEY_FAST_MODE, enabled).apply()
+        val kb = computeCacheSizeKb()
+        _progress.value = _progress.value.copy(
+            fastModeEnabled = enabled,
+            cacheSizeKb = kb,
+            statusLabel = if (enabled) "Fast Mode ON (${kb} KB cached)" else initialStatusLabel()
+        )
+    }
 
     suspend fun preRenderAll(
         wallpapers: WallpaperRepository,
@@ -69,7 +89,7 @@ class PreRenderCacheManager(context: Context) {
         val wpList = wallpapers.listOptions()
             .filter { it.mediaType == WallpaperMediaType.STATIC_IMAGE }
             .take(MAX_PRE_RENDER_WALLPAPERS)
-        val shows = ShowCatalog.items
+        val shows = ShowCatalog.allItems
         val total = wpList.size + shows.size
         val threshold = wallpapers.getDepthThreshold()
         val thresholdBucket = (threshold * 100f).roundToInt()
@@ -79,7 +99,8 @@ class PreRenderCacheManager(context: Context) {
             completed = 0,
             total = total,
             statusLabel = "Pre-rendering 0/$total…",
-            cacheSizeKb = computeCacheSizeKb()
+            cacheSizeKb = computeCacheSizeKb(),
+            fastModeEnabled = fastModeEnabled
         )
 
         withContext(Dispatchers.Default) {
@@ -89,6 +110,7 @@ class PreRenderCacheManager(context: Context) {
             for (wp in wpList) {
                 try {
                     val bmp = wallpapers.loadBitmap(wp, maxWidth = maxWallpaperWidth, maxHeight = maxH)
+                    saveScaledWallpaper(wp.id, bmp)
                     val depth = depthEstimator.estimate(bmp)
                     val cutout = DepthLayerCompositor.createForegroundCutout(
                         source = bmp,
@@ -115,13 +137,17 @@ class PreRenderCacheManager(context: Context) {
                     completed = done,
                     total = total,
                     statusLabel = "Cached wallpaper $done/$total",
-                    cacheSizeKb = computeCacheSizeKb()
+                    cacheSizeKb = computeCacheSizeKb(),
+                    fastModeEnabled = fastModeEnabled
                 )
             }
 
             for (show in shows) {
                 try {
                     val info = seriesArtwork.fetchInfo(show.query)
+                    info?.posterUrl?.let { posterUrl ->
+                        seriesArtwork.fetchPoster(show.query, posterUrl)
+                    }
                     val url = info?.backdropUrl ?: info?.posterUrl
                     if (url != null) {
                         val backdrop = seriesArtwork.fetchBackdrop(show.query, url)
@@ -148,19 +174,38 @@ class PreRenderCacheManager(context: Context) {
                     completed = done,
                     total = total,
                     statusLabel = "Cached show $done/$total",
-                    cacheSizeKb = computeCacheSizeKb()
+                    cacheSizeKb = computeCacheSizeKb(),
+                    fastModeEnabled = fastModeEnabled
                 )
             }
 
+            fastModeEnabled = true
+            prefs.edit().putBoolean(KEY_FAST_MODE, true).apply()
             val sizeKb = computeCacheSizeKb()
             _progress.value = PreRenderProgress(
                 running = false,
                 completed = done,
                 total = total,
-                statusLabel = "Cached $done items (${sizeKb} KB)",
-                cacheSizeKb = sizeKb
+                statusLabel = "Fast Mode ON · $done items (${sizeKb} KB)",
+                cacheSizeKb = sizeKb,
+                fastModeEnabled = true
             )
         }
+    }
+
+    fun getCachedScaledWallpaper(wallpaperId: String): Bitmap? {
+        val file = File(cacheDir, "wp_${safeKey(wallpaperId)}_bg.jpg")
+        if (!file.exists() || file.length() <= 0L) return null
+        return try {
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun invalidateWallpaper(wallpaperId: String) {
+        val bgFile = File(cacheDir, "wp_${safeKey(wallpaperId)}_bg.jpg")
+        if (bgFile.exists()) bgFile.delete()
     }
 
     fun getWallpaperCache(wallpaperId: String, thresholdBucket: Int): CachedWallpaperDepth? {
@@ -203,12 +248,15 @@ class PreRenderCacheManager(context: Context) {
 
     fun clearAll() {
         cacheDir.listFiles()?.forEach { it.delete() }
+        fastModeEnabled = false
+        prefs.edit().putBoolean(KEY_FAST_MODE, false).apply()
         _progress.value = PreRenderProgress(
             running = false,
             completed = 0,
             total = 0,
             statusLabel = "Cache cleared",
-            cacheSizeKb = 0L
+            cacheSizeKb = 0L,
+            fastModeEnabled = false
         )
     }
 
@@ -219,7 +267,19 @@ class PreRenderCacheManager(context: Context) {
 
     private fun initialStatusLabel(): String {
         val kb = computeCacheSizeKb()
-        return if (kb > 0L) "Ready (${kb} KB cached)" else "Not pre-rendered"
+        return when {
+            fastModeEnabled && kb > 0L -> "Fast Mode ON (${kb} KB cached)"
+            kb > 0L -> "Ready (${kb} KB cached)"
+            else -> "Not pre-rendered"
+        }
+    }
+
+    private fun saveScaledWallpaper(wallpaperId: String, bmp: Bitmap) {
+        if (bmp.isRecycled) return
+        val file = File(cacheDir, "wp_${safeKey(wallpaperId)}_bg.jpg")
+        FileOutputStream(file).use { out ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
     }
 
     private fun saveWallpaperCache(
@@ -272,6 +332,8 @@ class PreRenderCacheManager(context: Context) {
     }
 
     companion object {
+        private const val PREFS_NAME = "projector_prerender_prefs"
+        private const val KEY_FAST_MODE = "fast_mode_enabled"
         private const val MAX_PRE_RENDER_WALLPAPERS = 15
     }
 }

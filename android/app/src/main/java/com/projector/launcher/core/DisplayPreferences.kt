@@ -20,10 +20,20 @@ enum class AppIconStyle(val label: String) {
     BLACK_BW("Pure Black B&W")
 }
 
+enum class ScreensaverMode(val label: String) {
+    OFF("Off"),
+    FLOATING_CLOCK("Floating Clock"),
+    AMBIENT_DROPLETS("Liquid Ripples"),
+    PHOTO_FRAME("Photo Slideshow")
+}
+
 data class DisplayPrefs(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val seriesBackdropMode: SeriesBackdropMode = SeriesBackdropMode.DEPTH_DETACHED,
-    val iconStyle: AppIconStyle = AppIconStyle.ORIGINAL
+    val iconStyle: AppIconStyle = AppIconStyle.ORIGINAL,
+    val showWeatherPill: Boolean = false,
+    val uiSoundsEnabled: Boolean = true,
+    val screensaverMode: ScreensaverMode = ScreensaverMode.OFF
 )
 
 class DisplayPrefsStore(context: Context) {
@@ -34,7 +44,10 @@ class DisplayPrefsStore(context: Context) {
         return DisplayPrefs(
             themeMode = enumOrDefault(prefs.getString(KEY_THEME_MODE, null), AppThemeMode.DARK),
             seriesBackdropMode = enumOrDefault(prefs.getString(KEY_SERIES_MODE, null), SeriesBackdropMode.DEPTH_DETACHED),
-            iconStyle = enumOrDefault(prefs.getString(KEY_ICON_STYLE, null), AppIconStyle.ORIGINAL)
+            iconStyle = enumOrDefault(prefs.getString(KEY_ICON_STYLE, null), AppIconStyle.ORIGINAL),
+            showWeatherPill = prefs.getBoolean(KEY_WEATHER_PILL, false),
+            uiSoundsEnabled = prefs.getBoolean(KEY_UI_SOUNDS, true),
+            screensaverMode = enumOrDefault(prefs.getString(KEY_SCREENSAVER_MODE, null), ScreensaverMode.OFF)
         )
     }
 
@@ -43,6 +56,9 @@ class DisplayPrefsStore(context: Context) {
             .putString(KEY_THEME_MODE, value.themeMode.name)
             .putString(KEY_SERIES_MODE, value.seriesBackdropMode.name)
             .putString(KEY_ICON_STYLE, value.iconStyle.name)
+            .putBoolean(KEY_WEATHER_PILL, value.showWeatherPill)
+            .putBoolean(KEY_UI_SOUNDS, value.uiSoundsEnabled)
+            .putString(KEY_SCREENSAVER_MODE, value.screensaverMode.name)
             .apply()
     }
 
@@ -60,5 +76,8 @@ class DisplayPrefsStore(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_SERIES_MODE = "series_backdrop_mode"
         private const val KEY_ICON_STYLE = "icon_style"
+        private const val KEY_WEATHER_PILL = "show_weather_pill"
+        private const val KEY_UI_SOUNDS = "ui_sounds_enabled"
+        private const val KEY_SCREENSAVER_MODE = "screensaver_mode"
     }
 }

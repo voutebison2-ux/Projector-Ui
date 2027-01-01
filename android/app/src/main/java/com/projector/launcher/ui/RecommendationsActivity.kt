@@ -1,11 +1,8 @@
 package com.projector.launcher.ui
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -23,8 +20,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.recs.Recommendation
 import com.projector.launcher.core.recs.RecommendationEngine
+import com.projector.launcher.core.recs.SeenGuess
+import com.projector.launcher.core.recs.StreamingService
 import com.projector.launcher.core.recs.Title
 import com.projector.launcher.core.recs.Verdict
+import com.projector.launcher.core.recs.WatchLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,20 +39,29 @@ class RecommendationsActivity : Activity() {
 
     private enum class Mode { FOR_YOU, SEARCH, RATED }
 
-    private class Card(val title: Title, val badge: String, val note: String, val recommendation: Recommendation?)
+    private sealed interface Item
+    private class Header(val text: String) : Item
+    private object Guide : Item
+    private class Card(
+        val title: Title,
+        val badge: String,
+        val note: String,
+        val recommendation: Recommendation? = null,
+        val seen: SeenGuess? = null
+    ) : Item
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: RecommendationEngine
     private lateinit var heading: TextView
     private lateinit var status: TextView
     private lateinit var search: EditText
-    private lateinit var tracking: TextView
     private lateinit var grid: RecyclerView
     private val adapter = CardAdapter()
     private var mode = Mode.FOR_YOU
     private var results: List<Title> = emptyList()
     private var loading: Job? = null
     private var dialog: RatingDialog? = null
+    private var syncStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,7 +69,7 @@ class RecommendationsActivity : Activity() {
         val root = buildLayout()
         setContentView(root)
         ColorLayer.attach(root, uiScope, ColorManager.get(this))
-        show(Mode.FOR_YOU)
+        show(if (intent.getBooleanExtra(EXTRA_LOG, false)) Mode.SEARCH else Mode.FOR_YOU)
         uiScope.launch { engine.log.drop(1).collect { refresh() } }
     }
 
@@ -83,15 +92,23 @@ class RecommendationsActivity : Activity() {
                 true
             }
         }
-        tracking = RecsUi.button(this, "") { openTrackingSettings() }
+        val connect = RecsUi.button(this, "Connect apps") {
+            setResult(RESULT_OPEN_SETTINGS)
+            finish()
+        }
         val bar = LinearLayout(this).apply {
             addView(RecsUi.button(context, "For you") { show(Mode.FOR_YOU) }, RecsUi.wrap(end = dp(8)))
             addView(RecsUi.button(context, "Log something you watched") { show(Mode.SEARCH) }, RecsUi.wrap(end = dp(8)))
             addView(RecsUi.button(context, "Your ratings") { show(Mode.RATED) }, RecsUi.wrap(end = dp(8)))
-            addView(tracking)
+            addView(connect)
         }
         grid = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(context, COLUMNS)
+            layoutManager = GridLayoutManager(context, COLUMNS).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int) =
+                        if (this@RecommendationsActivity.adapter.isCard(position)) 1 else COLUMNS
+                }
+            }
             adapter = this@RecommendationsActivity.adapter
             clipToPadding = false
             setPadding(dp(8), dp(8), dp(8), dp(40))
@@ -110,7 +127,6 @@ class RecommendationsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        tracking.text = if (engine.canDetectPlayback()) "Auto-detect: on" else "Auto-detect: off"
         if (mode == Mode.FOR_YOU) engine.update { it.returned(System.currentTimeMillis()) }
     }
 
@@ -141,11 +157,10 @@ class RecommendationsActivity : Activity() {
                 }
                 if (adapter.itemCount == 0) status.text = "Finding titles on $apps…"
                 loading = uiScope.launch {
-                    val list = engine.recommend()
-                    adapter.submit(list.map { r ->
-                        Card(r.title, "${r.percent}% match", noteFor(r.title), r)
-                    })
-                    status.text = if (list.isEmpty()) "No titles could be loaded. Check the internet connection." else "From $apps. $stage"
+                    val feed = engine.feed()
+                    adapter.submit(forYou(log, feed.seen, feed.matches))
+                    status.text = if (feed.matches.isEmpty()) "No titles could be loaded. Check the internet connection." else "From $apps. $stage"
+                    syncHistories()
                 }
             }
             Mode.SEARCH -> {
@@ -153,13 +168,57 @@ class RecommendationsActivity : Activity() {
                 status.text = "Search, then choose the title to rate it."
                 adapter.submit(results.map { t ->
                     val verdict = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
-                    Card(t, verdict?.label ?: "Rate", kindOf(t), null)
+                    Card(t, verdict?.label ?: "Rate", kindOf(t))
                 })
             }
             Mode.RATED -> {
                 heading.text = "Your ratings"
                 status.text = if (log.ratings.isEmpty()) "Nothing rated yet." else "Choose a title to change its rating."
-                adapter.submit(log.ratings.asReversed().map { Card(it.title, it.verdict.label, kindOf(it.title), null) })
+                val rated = log.ratings.asReversed().map { Card(it.title, it.verdict.label, kindOf(it.title)) }
+                adapter.submit(rated.ifEmpty { listOf(Guide) })
+            }
+        }
+    }
+
+    private fun forYou(log: WatchLog, seen: List<SeenGuess>, matches: List<Recommendation>): List<Item> = buildList {
+        if (log.isEmpty) add(Guide)
+        if (seen.isNotEmpty()) {
+            add(Header(if (seen.any { it.fromEvidence }) "Probably watched. How were they?" else "Have you seen these?"))
+            seen.forEach { s ->
+                val source = log.seen.firstOrNull { it.title.id == s.title.id }?.source
+                add(Card(s.title, "${s.percent}% seen", source?.let { "From $it" } ?: kindOf(s.title), seen = s))
+            }
+        }
+        if (matches.isNotEmpty()) {
+            add(Header("Best matches"))
+            matches.forEach { add(Card(it.title, "${it.percent}% match", noteFor(it.title), it)) }
+        }
+    }
+
+    /** Once a day, picks up what was watched since the last import, using the saved sign-in. */
+    private fun syncHistories() {
+        if (syncStarted) return
+        syncStarted = true
+        val now = System.currentTimeMillis()
+        val due = engine.log.value.connections.filterValues { it in 1 until now - SYNC_EVERY_MS }.keys
+            .mapNotNull(StreamingService::forCode)
+        if (due.isEmpty()) return
+        uiScope.launch {
+            for (service in due) {
+                val view = PicWebView.create(this@RecommendationsActivity)
+                try {
+                    view.webViewClient = PicWebView.Client()
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY)
+                    )
+                    view.layout(0, 0, 1280, 720)
+                    val entries = HistoryReader(view, service).read()
+                    if (entries == null) engine.update { it.copy(connections = it.connections + (service.code to 0L)) }
+                    else engine.importHistory(service, entries) { _, _ -> }
+                } finally {
+                    view.destroy()
+                }
             }
         }
     }
@@ -184,24 +243,15 @@ class RecommendationsActivity : Activity() {
 
     private fun openCard(card: Card) {
         if (card.recommendation != null) {
-            showDialog(card.title, card.recommendation)
+            showDialog(card.title, card)
             return
         }
-        uiScope.launch { showDialog(withContext(Dispatchers.IO) { engine.catalog.details(card.title) }, null) }
+        uiScope.launch { showDialog(withContext(Dispatchers.IO) { engine.catalog.details(card.title) }, card) }
     }
 
-    private fun showDialog(title: Title, recommendation: Recommendation?) {
+    private fun showDialog(title: Title, card: Card) {
         if (isFinishing || dialog?.isShowing == true) return
-        dialog = RatingDialog(this, title, recommendation).also { it.show() }
-    }
-
-    private fun openTrackingSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            RecsUi.toast(this, "Allow Projector Launcher so it can see when a movie or episode ends.")
-        } catch (_: ActivityNotFoundException) {
-            RecsUi.toast(this, "This projector hides that setting. Run tools/enable-watch-detection.ps1 on a PC.")
-        }
+        dialog = RatingDialog(this, title, card.recommendation, seenPercent = card.seen?.percent).also { it.show() }
     }
 
     override fun onDestroy() {
@@ -211,23 +261,92 @@ class RecommendationsActivity : Activity() {
         super.onDestroy()
     }
 
-    private inner class CardAdapter : RecyclerView.Adapter<CardHolder>() {
-        private var cards: List<Card> = emptyList()
+    private inner class CardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        private var items: List<Item> = emptyList()
 
         init {
             setHasStableIds(true)
         }
 
-        fun submit(next: List<Card>) {
-            cards = next
+        fun submit(next: List<Item>) {
+            items = next
             notifyDataSetChanged()
         }
 
-        override fun getItemId(position: Int) = cards[position].title.id.drop(2).toLong()
-        override fun getItemCount() = cards.size
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = CardHolder(LinearLayout(parent.context))
-        override fun onBindViewHolder(holder: CardHolder, position: Int) = holder.bind(cards[position])
-        override fun onViewRecycled(holder: CardHolder) = holder.recycle()
+        fun isCard(position: Int) = items.getOrNull(position) is Card
+
+        // The same title can be in both rows, so each row has its own id range.
+        override fun getItemId(position: Int) = when (val item = items[position]) {
+            is Card -> item.title.id.drop(2).toLong() + if (item.seen != null) SEEN_IDS else 0L
+            is Header -> -2L - item.text.hashCode().toLong().and(0xFFFFFFFFL)
+            Guide -> -1L
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun getItemViewType(position: Int) = when (items[position]) {
+            is Card -> 0
+            is Header -> 1
+            Guide -> 2
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder = when (viewType) {
+            0 -> CardHolder(LinearLayout(parent.context))
+            1 -> HeaderHolder(RecsUi.text(parent.context, "", 17f, Color.WHITE, bold = true))
+            else -> object : RecyclerView.ViewHolder(buildGuide()) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val item = items[position]) {
+                is Card -> (holder as CardHolder).bind(item)
+                is Header -> (holder as HeaderHolder).label.text = item.text
+                Guide -> Unit
+            }
+        }
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            (holder as? CardHolder)?.recycle()
+        }
+    }
+
+    private class HeaderHolder(val label: TextView) : RecyclerView.ViewHolder(label) {
+        init {
+            val d = label.resources.displayMetrics.density
+            label.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            label.setPadding((7 * d).toInt(), (14 * d).toInt(), 0, (4 * d).toInt())
+        }
+    }
+
+    /** Shown while nothing is logged yet. */
+    private fun buildGuide(): View {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = RecsUi.rounded(Color.rgb(24, 30, 40), 16 * d)
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(7), dp(6), dp(7), dp(6)) }
+            addView(RecsUi.text(context, "Nothing logged yet. Here is how to start", 18f, Color.WHITE, bold = true))
+            addView(
+                RecsUi.text(
+                    context,
+                    "• Choose a title below that you've seen and say how it was.\n" +
+                        "• Search for anything else you've watched.\n" +
+                        "• Connect Netflix, Prime Video or Crunchyroll to import your history.",
+                    13.5f, RecsUi.MUTED
+                ).apply {
+                    setLineSpacing(0f, 1.25f)
+                    setPadding(0, dp(6), 0, dp(12))
+                }
+            )
+            addView(LinearLayout(context).apply {
+                addView(RecsUi.button(context, "Search a title", primary = true) { show(Mode.SEARCH) }, RecsUi.wrap(end = dp(8)))
+                addView(RecsUi.button(context, "Connect apps") {
+                    setResult(RESULT_OPEN_SETTINGS)
+                    finish()
+                })
+            })
+        }
     }
 
     private inner class CardHolder(private val box: LinearLayout) : RecyclerView.ViewHolder(box) {
@@ -283,6 +402,11 @@ class RecommendationsActivity : Activity() {
     }
 
     companion object {
+        /** Asks the home screen to open the Taste & Watching settings. */
+        const val RESULT_OPEN_SETTINGS = RESULT_FIRST_USER
+        const val EXTRA_LOG = "log"
+        private const val SYNC_EVERY_MS = 24 * 3_600_000L
+        private const val SEEN_IDS = 1L shl 40
         private const val COLUMNS = 6
         private const val PERSONAL_AFTER = 5
     }

@@ -1,0 +1,349 @@
+package com.projector.launcher.core.remote
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+import java.security.SecureRandom
+import kotlin.math.max
+
+/**
+ * Pure JVM protocol & security helpers for the on-device Phone Web Remote.
+ */
+object WebRemoteProtocol {
+
+    private val allowedActions = setOf(
+        "up", "down", "left", "right", "ok", "back", "home",
+        "lock", "screensaver",
+        "vol_up", "vol_down", "vol_mute", "dim_cycle",
+        "media_prev", "media_play", "media_next",
+        "tab", "theme", "search", "launch"
+    )
+
+    private val random = SecureRandom()
+
+    fun generateToken(): String = (1000 + random.nextInt(9000)).toString()
+
+    fun validateToken(expected: String, provided: String?): Boolean {
+        if (expected.isEmpty() || provided.isNullOrEmpty()) return false
+        if (expected.length != provided.length) return false
+        var diff = 0
+        for (i in expected.indices) {
+            diff = diff or (expected[i].code xor provided[i].code)
+        }
+        return diff == 0
+    }
+
+    fun isAllowedAction(action: String): Boolean = action in allowedActions
+
+    fun parseQueryParams(target: String): Map<String, String> {
+        val qIdx = target.indexOf('?')
+        if (qIdx < 0 || qIdx == target.lastIndex) return emptyMap()
+        val query = target.substring(qIdx + 1)
+        val out = LinkedHashMap<String, String>()
+        for (pair in query.split('&')) {
+            if (pair.isBlank()) continue
+            val eq = pair.indexOf('=')
+            val rawKey = if (eq >= 0) pair.substring(0, eq) else pair
+            val rawVal = if (eq >= 0 && eq < pair.lastIndex) pair.substring(eq + 1) else ""
+            val key = safeDecode(rawKey)
+            val valDecoded = safeDecode(rawVal)
+            if (key.isNotEmpty()) out[key] = valDecoded
+        }
+        return out
+    }
+
+    private fun safeDecode(s: String): String = try {
+        URLDecoder.decode(s, "UTF-8")
+    } catch (_: Exception) {
+        s
+    }
+}
+
+/**
+ * Tiny on-device HTTP remote control server (port 8787) with 4-digit pairing token and QR code.
+ * STRICTLY dormant when off — no background threads or open sockets until [start] is called.
+ */
+class WebRemoteServer(
+    private val preferredPort: Int = 8787,
+    private val onCommand: (action: String, value: String) -> Unit,
+    private val stateProvider: () -> String
+) {
+
+    @Volatile
+    var isRunning: Boolean = false
+        private set
+
+    var token: String = WebRemoteProtocol.generateToken()
+        private set
+
+    var actualPort: Int = preferredPort
+        private set
+
+    var connectUrl: String = ""
+        private set
+
+    private var serverSocket: ServerSocket? = null
+    private var serverThread: Thread? = null
+
+    fun start(): Boolean {
+        if (isRunning) return true
+        token = WebRemoteProtocol.generateToken()
+        return try {
+            val socket = try {
+                ServerSocket(preferredPort)
+            } catch (_: Exception) {
+                ServerSocket(0)
+            }
+            serverSocket = socket
+            actualPort = socket.localPort
+            val ip = findLanIpAddress()
+            connectUrl = "http://$ip:$actualPort/?k=$token"
+            isRunning = true
+
+            serverThread = Thread({
+                while (isRunning) {
+                    val client = try {
+                        socket.accept()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    try {
+                        handleClient(client)
+                    } catch (_: Exception) {
+                    } finally {
+                        try {
+                            client.close()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                isRunning = false
+            }, "pic-web-remote").apply {
+                isDaemon = true
+                start()
+            }
+            true
+        } catch (_: Exception) {
+            isRunning = false
+            false
+        }
+    }
+
+    fun stop() {
+        isRunning = false
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        serverSocket = null
+        serverThread = null
+    }
+
+    private fun handleClient(socket: Socket) {
+        socket.soTimeout = 3_500
+        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+        val requestLine = reader.readLine() ?: return
+        val parts = requestLine.split(' ')
+        if (parts.size < 2) return
+        val method = parts[0].uppercase()
+        val rawTarget = parts[1]
+
+        // Drain headers quickly (bounded)
+        var lines = 0
+        while (lines < 32) {
+            val h = reader.readLine()
+            if (h.isNullOrEmpty()) break
+            lines++
+        }
+
+        val path = rawTarget.substringBefore('?')
+        val params = WebRemoteProtocol.parseQueryParams(rawTarget)
+        val out = socket.getOutputStream()
+
+        if (!WebRemoteProtocol.validateToken(token, params["k"])) {
+            writeResponse(out, "403 Forbidden", "text/plain; charset=utf-8", "Invalid or missing pairing code")
+            return
+        }
+
+        when {
+            path == "/" && method == "GET" -> {
+                writeResponse(out, "200 OK", "text/html; charset=utf-8", buildMobileHtml(token))
+            }
+            path == "/api/state" && method == "GET" -> {
+                writeResponse(out, "200 OK", "application/json; charset=utf-8", stateProvider())
+            }
+            path == "/api/cmd" && (method == "POST" || method == "GET") -> {
+                val action = params["a"].orEmpty()
+                val value = params["v"].orEmpty()
+                if (!WebRemoteProtocol.isAllowedAction(action)) {
+                    writeResponse(out, "400 Bad Request", "application/json; charset=utf-8", """{"ok":false,"err":"bad_action"}""")
+                    return
+                }
+                onCommand(action, value)
+                writeResponse(out, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+            }
+            else -> {
+                writeResponse(out, "404 Not Found", "text/plain; charset=utf-8", "Not found")
+            }
+        }
+    }
+
+    private fun writeResponse(out: OutputStream, status: String, contentType: String, body: String) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val header = buildString {
+            append("HTTP/1.1 ").append(status).append("\r\n")
+            append("Content-Type: ").append(contentType).append("\r\n")
+            append("Content-Length: ").append(bytes.size).append("\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        out.write(header.toByteArray(Charsets.UTF_8))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun findLanIpAddress(): String {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
+            var fallback: String? = null
+            for (ni in interfaces) {
+                if (!ni.isUp || ni.isLoopback) continue
+                for (addr in ni.inetAddresses) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
+                            return ip
+                        }
+                        if (fallback == null) fallback = ip
+                    }
+                }
+            }
+            fallback ?: "127.0.0.1"
+        } catch (_: Exception) {
+            "127.0.0.1"
+        }
+    }
+
+    private fun buildMobileHtml(tok: String): String = """
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PIC Remote</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:16px;font-family:-apple-system,system-ui,sans-serif;color:#fff;min-height:100vh;
+background:radial-gradient(circle at 20% 0%,#1f334a,#090d14 60%)}
+.glass{background:rgba(255,255,255,.08);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:12px;margin-bottom:12px}
+h1{font-size:17px;margin:0 0 2px;letter-spacing:.06em}.sub{font-size:11px;color:#9eead2;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.11);color:#fff;
+border-radius:14px;padding:13px 8px;font-size:14px;font-weight:600;cursor:pointer}
+button:active{transform:scale(.95);background:rgba(142,225,198,.28)}
+.accent{background:#8ee1c6;color:#0b1118;border:none}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:260px;margin:4px auto}
+.dpad .sp{visibility:hidden}
+input{width:100%;padding:11px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.18);
+background:rgba(0,0,0,.35);color:#fff;font-size:14px;outline:none}
+.apps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+.lbl{font-size:11px;color:#cbd5e1;margin-bottom:6px;text-transform:uppercase;letter-spacing:.08em}
+</style></head><body>
+<h1>PIC REMOTE</h1><div class="sub" id="st">v2.00.000 · Connected</div>
+<div class="glass">
+  <div class="lbl">Navigation</div>
+  <div class="dpad">
+    <div class="sp"></div><button onclick="cmd('up')">▲</button><div class="sp"></div>
+    <button onclick="cmd('left')">◀</button><button class="accent" onclick="cmd('ok')">OK</button><button onclick="cmd('right')">▶</button>
+    <div class="sp"></div><button onclick="cmd('down')">▼</button><div class="sp"></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button onclick="cmd('back')">← Back</button>
+    <button onclick="cmd('home')">⌂ Home</button>
+    <button onclick="cmd('lock')">Lock</button>
+  </div>
+</div>
+<div class="glass">
+  <div class="lbl">Volume &amp; Brightness</div>
+  <div class="row">
+    <button onclick="cmd('vol_down')">Vol −</button>
+    <button onclick="cmd('vol_mute')">Mute</button>
+    <button onclick="cmd('vol_up')">Vol +</button>
+    <button onclick="cmd('dim_cycle')">☀ Dim</button>
+  </div>
+</div>
+<div class="glass">
+  <div class="lbl">Media</div>
+  <div class="row">
+    <button onclick="cmd('media_prev')">⏮</button>
+    <button class="accent" onclick="cmd('media_play')">⏯</button>
+    <button onclick="cmd('media_next')">⏭</button>
+  </div>
+</div>
+<div class="glass">
+  <div class="lbl">Search &amp; Type</div>
+  <div class="row">
+    <input id="q" placeholder="Search apps or shows…">
+    <button style="flex:0 0 74px" class="accent" onclick="doSearch()">Go</button>
+  </div>
+</div>
+<div class="glass">
+  <div class="lbl">Tabs &amp; Modes</div>
+  <div class="row">
+    <button onclick="cmd('tab','HOME')">Home</button>
+    <button onclick="cmd('tab','APPS')">Apps</button>
+    <button onclick="cmd('tab','HDMI')">HDMI</button>
+    <button onclick="cmd('tab','SETTINGS')">Set</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button onclick="cmd('theme','toggle')">Dark / Light</button>
+    <button onclick="cmd('screensaver','toggle')">Screensaver</button>
+  </div>
+</div>
+<div class="glass"><div class="lbl">Quick Launch</div><div class="apps" id="apps"></div></div>
+<script>
+const K='$tok';
+function cmd(a,v){fetch('/api/cmd?k='+K+'&a='+encodeURIComponent(a)+'&v='+encodeURIComponent(v||''),{method:'POST'}).then(()=>setTimeout(loadState,180)).catch(()=>{});}
+function doSearch(){const v=document.getElementById('q').value.trim();if(v)cmd('search',v);}
+function loadState(){fetch('/api/state?k='+K).then(r=>r.json()).then(d=>{
+document.getElementById('st').textContent='v'+d.version+' · Vol '+d.vol+'% · '+d.tab+' · '+d.theme;
+const box=document.getElementById('apps');box.innerHTML='';
+(d.apps||[]).forEach(a=>{const b=document.createElement('button');b.textContent=a.label;b.onclick=()=>cmd('launch',a.pkg);box.appendChild(b);});
+}).catch(()=>{});}
+loadState();
+</script></body></html>
+""".trimIndent()
+
+    companion object {
+        fun generateQrBitmap(content: String, sizePx: Int = 260): Bitmap? {
+            if (content.isBlank()) return null
+            return try {
+                val safeSize = max(120, sizePx)
+                val hints = mapOf(EncodeHintType.MARGIN to 2)
+                val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, safeSize, safeSize, hints)
+                val w = matrix.width
+                val h = matrix.height
+                val pixels = IntArray(w * h)
+                for (y in 0 until h) {
+                    val rowOffset = y * w
+                    for (x in 0 until w) {
+                        pixels[rowOffset + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+                    }
+                }
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                    setPixels(pixels, 0, w, 0, 0, w, h)
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}

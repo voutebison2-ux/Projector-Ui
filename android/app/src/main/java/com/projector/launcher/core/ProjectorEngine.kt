@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
 import android.os.Build
+import java.io.File
 import com.projector.launcher.core.depth.DepthCache
 import com.projector.launcher.core.depth.HeuristicDepthEstimator
 import com.projector.launcher.core.glass.LiquidGlassBaker
@@ -58,7 +59,8 @@ class ProjectorEngine(context: Context) {
     val lockMedia = LockMediaController(appContext)
     val clockStyleStore = LockClockStyleStore(appContext)
     val wallpapers = WallpaperRepository(appContext)
-    val seriesArtwork = SeriesArtworkService()
+    val seriesArtCacheDir = File(appContext.cacheDir, "series_art_v2")
+    val seriesArtwork = SeriesArtworkService(seriesArtCacheDir)
     val networkBt = InAppNetworkBluetoothController(appContext).apply {
         onDeviceRssi = { addr, rssi -> proximity.onRssiReading(addr, rssi) }
     }
@@ -240,6 +242,9 @@ class ProjectorEngine(context: Context) {
             currentScene.wallpaper != null && !currentScene.wallpaper.isRecycled
         ) {
             currentScene.wallpaper
+        } else if (!forceReload && option.mediaType == WallpaperMediaType.STATIC_IMAGE) {
+            preRenderCache.getCachedScaledWallpaper(option.id)
+                ?: wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
         } else {
             wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
         }
@@ -256,7 +261,12 @@ class ProjectorEngine(context: Context) {
         wallpapers.setActiveOption(option)
         val maxW = _debugLimits.value.maxWallpaperWidth()
         val maxH = (maxW * 9) / 16
-        val bmp = wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
+        val bmp = if (option.mediaType == WallpaperMediaType.STATIC_IMAGE) {
+            preRenderCache.getCachedScaledWallpaper(option.id)
+                ?: wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
+        } else {
+            wallpapers.loadBitmap(option, maxWidth = maxW, maxHeight = maxH)
+        }
         sceneBackdrop.setActiveScene(
             backgroundId = option.id,
             wallpaper = bmp,
@@ -270,6 +280,7 @@ class ProjectorEngine(context: Context) {
     fun rotateActiveWallpaper(): Int {
         val option = wallpapers.getActiveOption()
         val degrees = wallpapers.rotateNext90(option.id)
+        preRenderCache.invalidateWallpaper(option.id)
         loadActiveWallpaper(forceReload = true)
         _wallpapersVersion.value++
         return degrees

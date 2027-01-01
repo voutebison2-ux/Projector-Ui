@@ -70,11 +70,12 @@ class RecommendationTest {
     @Test
     fun parsesCatalogEntriesAndSurvivesStorage() {
         val json = """{"metas":[{"imdb_id":"tt5753856","type":"series","name":"Dark","releaseInfo":"2017–2020",
-            "genres":["Crime","Drama"],"cast":["Louis Hofmann"],"director":null,"country":"Germany, United States",
+            "genres":["Crime","Drama"],"cast":["Judith O&apos;Dea"],"director":null,"country":"Germany, United States",
             "imdbRating":"8.7","poster":"https://x/y","description":null},{"name":"No id"},{"id":"kitsu:1","name":"Other"}]}"""
         val t = TitleJson.parseMetas(json, "nfx").single()
         assertEquals(2017, t.year)
         assertEquals("Germany", t.country)
+        assertEquals(listOf("Judith O'Dea"), t.cast)
         assertEquals("", t.description)
         val log = WatchLog().rate(t, Verdict.LOVED, 5).copy(opened = OpenedTitle(t, 7)).watched(title(1), 9)
         assertEquals(log, WatchLog.fromJson(log.toJson()))
@@ -115,13 +116,64 @@ class RecommendationTest {
     }
 
     @Test
-    fun trackerFiresOnceNearTheEndOfLongVideosOnly() {
+    fun trackerReportsStartAndEndOfLongVideosOnce() {
         val t = PlaybackTracker()
         val hour = 3_600_000L
-        assertNull(t.update(listOf("Dune"), hour / 2, hour))
-        assertEquals(listOf("Dune"), t.update(listOf("Dune"), hour * 95 / 100, hour))
+        assertNull(t.update(listOf("Dune"), hour / 10, hour))
+        assertEquals(Milestone(listOf("Dune"), false, null), t.update(listOf("Dune"), hour / 2, hour))
+        assertNull(t.update(listOf("Dune"), hour * 6 / 10, hour))
+        assertEquals(true, t.update(listOf("Dune"), hour * 95 / 100, hour)?.finished)
         assertNull(t.update(listOf("Dune"), hour, hour))
         assertNull(t.update(listOf("A song"), 200_000, 200_000))
-        assertFalse(t.update(listOf("Arcane"), hour, hour).isNullOrEmpty())
+        assertEquals(true, t.update(listOf("Arcane S1:E2"), hour, hour)?.isSeries)
+    }
+
+    @Test
+    fun readsNamesFromPageTitles() {
+        assertTrue("Dark" in TitleMatcher.candidates("Watch Dark | Netflix Official Site"))
+        assertTrue("Night of the Living Dead" in TitleMatcher.candidates("Night of the Living Dead (1968) - Free Movies"))
+        assertTrue("Night of the Living Dead" in TitleMatcher.candidates("Night_of_the_Living_Dead_(1968).webm"))
+        assertTrue("Charade" in TitleMatcher.candidates("File:Charade (1963).webm - Wikimedia Commons"))
+        assertFalse(TitleMatcher.isEpisode("The Episodic Life"))
+        val both = listOf(title(1).copy(name = "Dark"), title(2).copy(name = "Dark", isSeries = true))
+        assertEquals("tt2", TitleMatcher.pick("Dark", both, series = true)?.id)
+    }
+
+    @Test
+    fun historyFoldsEpisodesButKeepsSequelsApart() {
+        val plan = HistoryPlan.of(
+            listOf(
+                "Breaking Bad: Season 1: Pilot", "Breaking Bad: Season 1: Cat's in the Bag...",
+                "Dune: Part Two", "Dune", "Dark : Saison 2 : Fins et commencements"
+            ), 50
+        )
+        assertEquals(4, plan.size)
+        assertEquals(HistoryLookup(listOf("Breaking Bad"), true, 2), plan[0])
+        assertEquals("Dune: Part Two", plan[1].names.first())
+        assertEquals("Dune", plan[2].names.first())
+        assertEquals("Dark", plan[3].names.first())
+    }
+
+    @Test
+    fun evidenceBeatsGuessesAndDenialsStick() {
+        val a = title(1, "Crime")
+        val hit = title(2, "Drama").copy(popularity = 500f)
+        val niche = title(3, "Drama").copy(popularity = 1f)
+        val model = TasteModel.train(emptyList())
+        var log = WatchLog().saw(a, 0.6f, "Netflix", 1)
+        val ranked = SeenModel.rank(log, listOf(niche, hit), model, 3)
+        assertEquals(listOf("tt1", "tt2", "tt3"), ranked.map { it.title.id })
+        assertTrue(ranked[1].percent in 30..55)
+        log = log.deny(a.id).deny(hit.id)
+        assertTrue(log.saw(a, 0.6f, "Netflix", 2).seen.isEmpty())
+        assertEquals(1, log.saw(a, WatchLog.FINISHED, "Netflix", 2).seen.size)
+        assertEquals(listOf("tt3"), SeenModel.rank(log, listOf(niche, hit), model, 3).map { it.title.id })
+        assertTrue(WatchLog().saw(a, 0.9f, "x", 1).rate(a, Verdict.LIKED, 2).seen.isEmpty())
+    }
+
+    @Test
+    fun evidenceSurvivesStorage() {
+        val log = WatchLog().saw(title(1), 0.5f, "Browser", 9).deny("tt7").copy(connections = mapOf("nfx" to 5L))
+        assertEquals(log, WatchLog.fromJson(log.toJson()))
     }
 }

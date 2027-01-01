@@ -78,15 +78,17 @@ class WatchListenerService : NotificationListenerService() {
                 data.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
                 data.getString(MediaMetadata.METADATA_KEY_ALBUM)
             )
-            val finished = trackers.getOrPut(c.packageName) { PlaybackTracker() }
+            val milestone = trackers.getOrPut(c.packageName) { PlaybackTracker() }
                 .update(texts, positionOf(state), data.getLong(MediaMetadata.METADATA_KEY_DURATION))
-            if (finished != null) RecommendationEngine.get(this).onFinished(finished)
+            if (milestone != null) RecommendationEngine.get(this).onMilestone(milestone, sourceOf(c.packageName))
         }
     }
 
     /** Titles are looked up online, so only movie and series apps are considered. */
     private fun isVideoApp(name: String) =
         StreamingService.forPackage(name) != null || LIBRARY_APPS.any { name.startsWith(it) }
+
+    private fun sourceOf(name: String) = StreamingService.forPackage(name)?.label ?: "another app"
 
     private fun positionOf(state: PlaybackState): Long {
         if (state.state != PlaybackState.STATE_PLAYING) return state.position

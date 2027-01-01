@@ -9,17 +9,44 @@ data class PendingQuestion(val title: Title, val askAfter: Long)
 /** Something opened from the launcher; becomes a question if the viewer stays away long enough. */
 data class OpenedTitle(val title: Title, val at: Long)
 
-/** Ratings and open questions. Pure data, so the rules are easy to test. */
+/** Evidence that a title was watched, 0..1, and where it came from. */
+data class SeenTitle(val title: Title, val strength: Float, val at: Long, val source: String)
+
+/** Ratings, evidence and open questions. Pure data, so the rules are easy to test. */
 data class WatchLog(
     val ratings: List<RatedTitle> = emptyList(),
     val pending: List<PendingQuestion> = emptyList(),
-    val opened: OpenedTitle? = null
+    val opened: OpenedTitle? = null,
+    val seen: List<SeenTitle> = emptyList(),
+    val notSeen: Set<String> = emptySet(),
+    /** Service code to the time of its last history import; 0 when it needs a new sign-in. */
+    val connections: Map<String, Long> = emptyMap()
 ) {
+    val isEmpty get() = ratings.isEmpty() && seen.isEmpty()
+
     fun isRated(id: String) = ratings.any { it.title.id == id }
 
     fun rate(title: Title, verdict: Verdict, now: Long) = copy(
         ratings = (ratings.filterNot { it.title.id == title.id } + RatedTitle(title, verdict, now)).takeLast(MAX_RATINGS),
-        pending = pending.filterNot { it.title.id == title.id }
+        pending = pending.filterNot { it.title.id == title.id },
+        seen = seen.filterNot { it.title.id == title.id }
+    )
+
+    /** Keeps the strongest evidence. Once denied, only a title played to the end comes back. */
+    fun saw(title: Title, strength: Float, source: String, now: Long): WatchLog {
+        if (isRated(title.id) || (title.id in notSeen && strength < FINISHED)) return this
+        val known = seen.firstOrNull { it.title.id == title.id }
+        val entry = SeenTitle(title, maxOf(strength, known?.strength ?: 0f), now, source)
+        return copy(
+            seen = (seen.filterNot { it.title.id == title.id } + entry).takeLast(MAX_SEEN),
+            notSeen = notSeen - title.id
+        )
+    }
+
+    fun deny(id: String) = copy(
+        seen = seen.filterNot { it.title.id == id },
+        pending = pending.filterNot { it.title.id == id },
+        notSeen = (notSeen + id).toList().takeLast(MAX_NOT_SEEN).toSet()
     )
 
     fun removeRating(id: String) = copy(ratings = ratings.filterNot { it.title.id == id })
@@ -34,15 +61,17 @@ data class WatchLog(
         pending = pending.map { if (it.title.id == id) it.copy(askAfter = now + SNOOZE_MS) else it }
     )
 
-    fun dropQuestion(id: String) = copy(pending = pending.filterNot { it.title.id == id })
-
     fun nextQuestion(now: Long): PendingQuestion? = pending.lastOrNull { it.askAfter <= now }
 
     fun returned(now: Long): WatchLog {
         val o = opened ?: return this
         val away = now - o.at
         val cleared = copy(opened = null)
-        return if (away in MIN_WATCH_MS..MAX_WATCH_MS) cleared.watched(o.title, now) else cleared
+        return if (away in MIN_WATCH_MS..MAX_WATCH_MS) {
+            cleared.saw(o.title, OPENED_LONG, "launcher", now).watched(o.title, now)
+        } else {
+            cleared
+        }
     }
 
     fun toJson(): String = JSONObject()
@@ -53,9 +82,19 @@ data class WatchLog(
             JSONObject().put("title", TitleJson.toJson(it.title)).put("after", it.askAfter)
         }))
         .apply { opened?.let { put("opened", JSONObject().put("title", TitleJson.toJson(it.title)).put("at", it.at)) } }
+        .put("seen", JSONArray(seen.map {
+            JSONObject().put("title", TitleJson.toJson(it.title)).put("strength", it.strength.toDouble())
+                .put("at", it.at).put("source", it.source)
+        }))
+        .put("notSeen", JSONArray(notSeen.toList()))
+        .put("connections", JSONObject(connections))
         .toString()
 
     companion object {
+        const val FINISHED = 0.97f
+        private const val OPENED_LONG = 0.6f
+        private const val MAX_SEEN = 400
+        private const val MAX_NOT_SEEN = 400
         private const val MAX_RATINGS = 500
         private const val MAX_PENDING = 5
         private const val SNOOZE_MS = 24 * 3_600_000L
@@ -77,31 +116,44 @@ data class WatchLog(
                 },
                 opened = o.optJSONObject("opened")?.let { e ->
                     TitleJson.fromJson(e.getJSONObject("title"))?.let { OpenedTitle(it, e.getLong("at")) }
-                }
+                },
+                seen = list("seen").mapNotNull { e ->
+                    TitleJson.fromJson(e.getJSONObject("title"))
+                        ?.let { SeenTitle(it, e.getDouble("strength").toFloat(), e.getLong("at"), e.getString("source")) }
+                },
+                notSeen = o.optJSONArray("notSeen")?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty(),
+                connections = o.optJSONObject("connections")?.let { c -> c.keys().asSequence().associateWith(c::getLong) }.orEmpty()
             )
         }
     }
 }
 
-/** Follows one app's player and decides when a movie or episode counts as finished. */
+/** A point reached in a long video. [names] are the possible titles, most specific first. */
+data class Milestone(val names: List<String>, val finished: Boolean, val isSeries: Boolean?)
+
+/** Follows one player and reports once when a movie or episode is well under way, and once at its end. */
 class PlaybackTracker {
     private var key: String? = null
-    private var names: List<String> = emptyList()
-    private var fired = false
+    private var reported = 0
 
-    /** Returns the possible titles once, when at least 90% of something long has played. */
-    fun update(texts: List<String?>, positionMs: Long, durationMs: Long): List<String>? {
-        val found = TitleMatcher.candidates(*texts.toTypedArray())
-        val newKey = found.joinToString("|")
+    fun update(texts: List<String?>, positionMs: Long, durationMs: Long): Milestone? {
+        if (durationMs < MIN_DURATION_MS) return null
+        val names = TitleMatcher.candidates(*texts.toTypedArray())
+        if (names.isEmpty()) return null
+        val newKey = names.joinToString("|")
         if (newKey != key) {
             key = newKey
-            names = found
-            fired = false
+            reported = 0
         }
-        if (fired || names.isEmpty() || durationMs < MIN_DURATION_MS) return null
-        if (positionMs < durationMs * 0.9) return null
-        fired = true
-        return names
+        val level = when {
+            positionMs >= durationMs * 0.9 -> 2
+            positionMs >= durationMs * 0.3 -> 1
+            else -> 0
+        }
+        if (level <= reported) return null
+        reported = level
+        val episode = texts.any { it != null && TitleMatcher.isEpisode(it) }
+        return Milestone(names, finished = level == 2, isSeries = if (episode) true else null)
     }
 
     companion object {

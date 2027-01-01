@@ -34,7 +34,8 @@ class RatingDialog(
     private val activity: Activity,
     private val title: Title,
     private val recommendation: Recommendation? = null,
-    private val askedAfterWatching: Boolean = false
+    private val askedAfterWatching: Boolean = false,
+    private val seenPercent: Int? = null
 ) : Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -69,6 +70,11 @@ class RatingDialog(
             val why = if (r.reasons.isEmpty()) "" else "  Because you like ${r.reasons.joinToString(" and ")}"
             column.addView(
                 RecsUi.text(context, "${r.percent}% match.$why", 15f, RecsUi.ACCENT, bold = true).apply { setPadding(0, dp(10), 0, 0) }
+            )
+        }
+        seenPercent?.let {
+            column.addView(
+                RecsUi.text(context, "$it% chance you've seen this", 15f, RecsUi.ACCENT, bold = true).apply { setPadding(0, dp(10), 0, 0) }
             )
         }
         if (!askedAfterWatching && title.description.isNotBlank()) {
@@ -108,10 +114,16 @@ class RatingDialog(
         if (askedAfterWatching) {
             others.addView(RecsUi.button(context, "Not finished yet") { later() }, RecsUi.wrap(end = dp(8)))
             others.addView(RecsUi.button(context, "Didn't watch it") {
-                engine.update { it.dropQuestion(title.id) }
+                engine.update { it.deny(title.id) }
                 dismiss()
             })
         } else {
+            if (seenPercent != null) {
+                others.addView(RecsUi.button(context, "Haven't seen it") {
+                    engine.update { it.deny(title.id) }
+                    dismiss()
+                }, RecsUi.wrap(end = dp(8)))
+            }
             others.addView(RecsUi.button(context, Verdict.NOT_INTERESTED.label) {
                 engine.update { it.rate(title, Verdict.NOT_INTERESTED, System.currentTimeMillis()) }
                 dismiss()
@@ -181,6 +193,11 @@ internal object RecsUi {
             isClickable = true
             setOnClickListener { onClick() }
         }
+
+    fun focusable(normal: Int, focused: Int, radius: Float) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), rounded(focused, radius))
+        addState(intArrayOf(), rounded(normal, radius))
+    }
 
     fun wrap(top: Int = 0, end: Int = 0) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
         topMargin = top

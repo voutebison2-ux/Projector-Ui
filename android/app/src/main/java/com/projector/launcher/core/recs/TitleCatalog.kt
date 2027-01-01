@@ -10,22 +10,34 @@ import java.net.URL
 import java.net.URLEncoder
 import java.text.Normalizer
 
-/** A streaming service whose line-up is known, and the apps that play it. */
-enum class StreamingService(val code: String, val label: String, private vararg val packages: String) {
-    NETFLIX("nfx", "Netflix", "com.netflix."),
-    PRIME("amp", "Prime Video", "com.amazon.amazonvideo", "com.amazon.avod"),
-    DISNEY("dnp", "Disney+", "com.disney.disneyplus"),
-    MAX("hbm", "HBO Max", "com.wbd.stream", "com.hbo."),
-    APPLE("atp", "Apple TV+", "com.apple.atve"),
-    CRUNCHYROLL("cru", "Crunchyroll", "com.crunchyroll."),
-    PARAMOUNT("pmp", "Paramount+", "com.cbs.", "com.paramountplus"),
-    PEACOCK("pcp", "Peacock", "com.peacocktv."),
-    HULU("hlu", "Hulu", "com.hulu."),
-    CANAL("cpd", "Canal+", "com.canal."),
-    SKYSHOWTIME("sst", "SkyShowtime", "com.skyshowtime."),
-    DISCOVERY("dpe", "discovery+", "com.discovery.discoveryplus"),
-    BRITBOX("bbo", "BritBox", "com.britbox."),
-    HAYU("hay", "hayu", "com.upst.hayu");
+/**
+ * A streaming service whose line-up is known, and the apps that play it. [history] is the page
+ * where the service itself lists what the signed-in viewer watched, for services that have one.
+ */
+enum class StreamingService(
+    val code: String,
+    val label: String,
+    val web: String,
+    val history: String?,
+    private vararg val packages: String
+) {
+    NETFLIX("nfx", "Netflix", "https://www.netflix.com/browse", "https://www.netflix.com/viewingactivity", "com.netflix."),
+    PRIME(
+        "amp", "Prime Video", "https://www.primevideo.com/", "https://www.primevideo.com/settings/watch-history",
+        "com.amazon.amazonvideo", "com.amazon.avod"
+    ),
+    DISNEY("dnp", "Disney+", "https://www.disneyplus.com/", null, "com.disney.disneyplus"),
+    MAX("hbm", "HBO Max", "https://play.hbomax.com/", null, "com.wbd.stream", "com.hbo."),
+    APPLE("atp", "Apple TV+", "https://tv.apple.com/", null, "com.apple.atve"),
+    CRUNCHYROLL("cru", "Crunchyroll", "https://www.crunchyroll.com/", "https://www.crunchyroll.com/history", "com.crunchyroll."),
+    PARAMOUNT("pmp", "Paramount+", "https://www.paramountplus.com/", null, "com.cbs.", "com.paramountplus"),
+    PEACOCK("pcp", "Peacock", "https://www.peacocktv.com/", null, "com.peacocktv."),
+    HULU("hlu", "Hulu", "https://www.hulu.com/", null, "com.hulu."),
+    CANAL("cpd", "Canal+", "https://www.canalplus.com/", null, "com.canal."),
+    SKYSHOWTIME("sst", "SkyShowtime", "https://www.skyshowtime.com/", null, "com.skyshowtime."),
+    DISCOVERY("dpe", "discovery+", "https://www.discoveryplus.com/", null, "com.discovery.discoveryplus"),
+    BRITBOX("bbo", "BritBox", "https://www.britbox.com/", null, "com.britbox."),
+    HAYU("hay", "hayu", "https://www.hayu.com/", null, "com.upst.hayu");
 
     fun matches(packageName: String) = packages.any { packageName.startsWith(it, ignoreCase = true) }
 
@@ -40,7 +52,7 @@ object TitleJson {
     /** Reads one entry of a Stremio-style `metas` list. */
     fun parseMeta(o: JSONObject, service: String? = null): Title? {
         val id = o.optString("imdb_id").ifBlank { o.optString("id") }
-        val name = o.optString("name").trim()
+        val name = plain(o.optString("name"))
         if (!id.matches(Regex("tt\\d+")) || name.isEmpty()) return null
         return Title(
             id = id,
@@ -83,33 +95,75 @@ object TitleJson {
 
     fun fromJson(o: JSONObject): Title? = parseMeta(o)?.copy(services = strings(o, "services").toSet())
 
+    /** The source leaves a few HTML entities in its text. */
+    private fun plain(s: String) = if ('&' !in s) s.trim() else s.replace("&apos;", "'").replace("&#39;", "'")
+        .replace("&quot;", "\"").replace("&amp;", "&").trim()
+
     private fun text(o: JSONObject, key: String) =
-        if (o.isNull(key)) null else o.optString(key).trim().takeIf { it.isNotEmpty() }
+        if (o.isNull(key)) null else plain(o.optString(key)).takeIf { it.isNotEmpty() }
 
     private fun strings(o: JSONObject, key: String): List<String> {
         val a = o.optJSONArray(key) ?: return emptyList()
-        return (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() && it != "null" }
+        return (0 until a.length()).map { plain(a.optString(it)) }.filter { it.isNotEmpty() && it != "null" }
     }
 }
 
 object TitleMatcher {
     private val marks = Regex("\\p{M}+")
     private val other = Regex("[^\\p{L}\\p{N}]+")
-    private val episodeInfo = Regex("(?i)\\b(s\\d{1,2}\\s*[:.]?\\s*e\\d{1,3}|season|saison|episode|épisode|ep\\.?)\\b.*")
+    private val episodeInfo = Regex(
+        "(?i)(\\b(s\\d{1,2}\\s*[:.]?\\s*e\\d{1,3}|season|saison|staffel|temporada|stagione|limited series|mini-?s[eé]rie|episode|épisode|folge|ep\\.?)(?![\\p{L}])).*"
+    )
+    private val siteWords = Regex("(?i)^(watch|regarder|voir|now playing:?)\\s+")
+    private val year = Regex("\\s*\\((?:[^)]*\\s)?\\d{4}[^)]*\\)\\s*$")
+    private val fileName = Regex("(?i)^(?:file:)?(.+)\\.(?:mp4|mkv|webm|avi|mov|m4v|ogv)(?= - |$).*")
+    private val separators = arrayOf(" - ", ": ", " | ", " · ", " • ", " – ", " — ")
 
     fun normalize(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD).replace(marks, "").lowercase().replace(other, " ").trim()
 
-    /** Names a player's text may stand for, most specific first. */
+    fun isEpisode(text: String) = episodeInfo.containsMatchIn(text)
+
+    /** Names a player's or page's text may stand for, most specific first. */
     fun candidates(vararg texts: String?): List<String> = texts.filterNotNull().flatMap { raw ->
-        val noEpisode = raw.replace(episodeInfo, "").trim(' ', '-', ':', '·', '|', ',', '(')
-        listOf(raw.trim(), noEpisode, noEpisode.split(" - ", ": ", " | ", " · ").first().trim())
+        val file = fileName.find(raw.trim())?.groupValues?.get(1)?.replace('_', ' ')
+        val plain = (file ?: raw.trim()).replace(siteWords, "")
+        val noEpisode = plain.replace(episodeInfo, "").trim(' ', '-', ':', '·', '|', ',', '(')
+        val noSite = noEpisode.substringBefore(" | ").trim()
+        val first = noEpisode.split(*separators).first().trim()
+        listOf(plain, noEpisode, noSite, first).flatMap { listOf(it, it.replace(year, "")) }
     }.filter { it.length >= 2 }.distinct()
 
     /** Only an exact name counts; a wrong guess would teach the profile something false. */
-    fun pick(name: String, results: List<Title>): Title? {
+    fun pick(name: String, results: List<Title>, series: Boolean? = null): Title? {
         val wanted = normalize(name)
-        return if (wanted.isEmpty()) null else results.firstOrNull { normalize(it.name) == wanted }
+        if (wanted.isEmpty()) return null
+        val exact = results.filter { normalize(it.name) == wanted }
+        return exact.firstOrNull { series == null || it.isSeries == series } ?: exact.firstOrNull()
+    }
+}
+
+/** One title to look up from a viewing history; [count] is how many entries it had. */
+data class HistoryLookup(val names: List<String>, val isSeries: Boolean?, val count: Int)
+
+object HistoryPlan {
+    /** Folds 60 episodes of one series into a single lookup. Newest first, as the sites list them. */
+    fun of(entries: List<String>, limit: Int): List<HistoryLookup> {
+        val groups = LinkedHashMap<String, HistoryLookup>()
+        for (raw in entries) {
+            val names = TitleMatcher.candidates(raw)
+            if (names.isEmpty()) continue
+            val episode = TitleMatcher.isEpisode(raw)
+            val show = names.last()
+            val key = TitleMatcher.normalize(if (episode) show else raw)
+            val known = groups[key]
+            groups[key] = when {
+                known != null -> known.copy(count = known.count + 1, isSeries = if (episode) true else known.isSeries)
+                episode -> HistoryLookup(names.drop(1).asReversed().distinct(), true, 1)
+                else -> HistoryLookup(names, null, 1)
+            }
+        }
+        return groups.values.take(limit)
     }
 }
 
