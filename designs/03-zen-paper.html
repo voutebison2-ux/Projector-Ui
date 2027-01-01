@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>03 · Kyoto Zen — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #141311;
+    --stone: #1E1C19;
+    --stone-hi: #272420;
+    --sand: #E8DFD1;
+    --muted: rgba(232, 223, 209, 0.5);
+    --line: rgba(232, 223, 209, 0.11);
+    --terra: #D96B43;
+    --pui-accent: #D96B43;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--sand);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Subtle warm architectural glow */
+  .bg-wash {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(50% 60% at 82% 18%, rgba(217, 107, 67, 0.08) 0%, transparent 70%),
+      radial-gradient(60% 70% at 15% 85%, rgba(232, 223, 209, 0.05) 0%, transparent 70%);
+  }
+
+  .layout {
+    position: relative; z-index: 2;
+    display: grid; grid-template-columns: 27vw 1fr;
+    width: 100%; height: 100%;
+    padding: 5vh 4.5vw;
+    gap: 4vw;
+  }
+
+  /* Left Architectural Rail */
+  .rail {
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding-right: 3.5vw;
+    border-right: 1px solid var(--line);
+  }
+  .rail-top {
+    display: flex; align-items: center; gap: 0.7vw;
+    font-size: clamp(10px, 0.76vw, 13px); letter-spacing: 0.24em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .seal {
+    width: 10px; height: 10px; background: var(--terra); border-radius: 2px;
+  }
+  .clock-block {
+    margin: 2.5vh 0 3vh;
+  }
+  .zen-time {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-weight: 300;
+    font-size: clamp(64px, 7.6vw, 140px);
+    line-height: 0.9;
+    letter-spacing: -0.03em;
+    color: var(--sand);
+    font-variant-numeric: tabular-nums;
+  }
+  .zen-date {
+    margin-top: 1.6vh;
+    font-size: clamp(12px, 0.95vw, 16px);
+    color: var(--muted); letter-spacing: 0.06em;
+  }
+  .zen-meta {
+    margin-top: 0.8vh;
+    font-size: clamp(11px, 0.8vw, 14px);
+    color: var(--terra); letter-spacing: 0.08em;
+  }
+
+  .rail-nav {
+    display: flex; flex-direction: column; gap: 0.9vh;
+  }
+  .nav-link {
+    display: flex; align-items: center; gap: 1vw;
+    padding: 1.3vh 1vw; border-radius: 8px;
+    font-size: clamp(14px, 1.15vw, 20px); font-weight: 300; letter-spacing: 0.03em;
+    color: rgba(232, 223, 209, 0.56);
+    border-left: 2px solid transparent;
+    transition: all 0.25s ease;
+  }
+  .nav-link .ico { width: 1.1vw; height: 1.1vw; min-width: 16px; display: inline-flex; opacity: 0.7; }
+  .nav-link .ico svg { width: 100%; height: 100%; }
+  .nav-link.active { color: var(--sand); border-left-color: rgba(217, 107, 67, 0.5); }
+  .nav-link.is-focused {
+    color: var(--sand); background: var(--stone);
+    border-left-color: var(--terra);
+    padding-left: 1.5vw;
+  }
+  .nav-link.is-focused .ico { color: var(--terra); opacity: 1; }
+
+  .rail-footer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 2vh; border-top: 1px solid var(--line);
+    font-size: clamp(11px, 0.78vw, 13px); color: var(--muted);
+  }
+  .rail-status { display: flex; gap: 0.9vw; align-items: center; }
+  .rail-status span[data-icon] { width: 1vw; height: 1vw; min-width: 14px; display: inline-flex; }
+
+  /* Right Spacious Canvas */
+  .canvas {
+    display: flex; flex-direction: column; justify-content: space-between;
+    gap: 3vh;
+  }
+  .canvas-header {
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  .section-heading {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: clamp(28px, 2.8vw, 52px); font-weight: 400; letter-spacing: 0.01em;
+    color: var(--sand);
+  }
+  .section-note {
+    font-size: clamp(11px, 0.8vw, 13px); letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Featured Quiet Card */
+  .feature-grid {
+    display: grid; grid-template-columns: 1.55fr 1fr; gap: 1.8vw; height: 34vh;
+  }
+  .stone-card {
+    position: relative; background: var(--stone);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 3vh 2.4vw; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .stone-card.is-focused {
+    background: var(--stone-hi); border-color: var(--terra);
+    transform: translateY(-4px);
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.42);
+  }
+  .stone-card .en-so {
+    position: absolute; right: -2vw; bottom: -5vh; width: 22vw; height: 22vw;
+    opacity: 0.14; pointer-events: none;
+  }
+  .card-kicker {
+    font-size: clamp(10px, 0.72vw, 12px); letter-spacing: 0.22em; text-transform: uppercase;
+    color: var(--terra);
+  }
+  .card-title {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: clamp(28px, 3vw, 54px); font-weight: 400; line-height: 1.05;
+    margin-top: 0.8vh;
+  }
+  .card-sub {
+    font-size: clamp(12px, 0.9vw, 15px); color: var(--muted); line-height: 1.5; max-width: 28vw;
+    margin-top: 1vh;
+  }
+  .card-foot {
+    display: flex; align-items: center; gap: 0.7vw;
+    font-size: clamp(11px, 0.82vw, 14px); color: var(--sand); opacity: 0.85;
+  }
+  .card-foot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--terra); }
+
+  /* Minimal App Tiles Grid */
+  .tiles-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.4vw;
+  }
+  .zen-tile {
+    background: var(--stone);
+    border: 1px solid var(--line); border-radius: 12px;
+    height: 15.5vh; padding: 2.2vh 1.6vw;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .zen-tile .ico {
+    width: 1.7vw; height: 1.7vw; min-width: 22px; min-height: 22px;
+    color: rgba(232, 223, 209, 0.78); display: inline-flex;
+    transition: color 0.25s ease, transform 0.25s ease;
+  }
+  .zen-tile .ico svg { width: 100%; height: 100%; }
+  .zen-tile-row {
+    display: flex; align-items: flex-end; justify-content: space-between;
+  }
+  .zen-tile-name {
+    font-size: clamp(13px, 1vw, 18px); font-weight: 400; color: var(--sand);
+  }
+  .zen-tile-meta {
+    font-size: clamp(10px, 0.72vw, 12px); color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+  .zen-tile.is-focused {
+    background: var(--stone-hi); border-color: var(--terra);
+    transform: translateY(-4px);
+    box-shadow: 0 18px 38px rgba(0, 0, 0, 0.38);
+  }
+  .zen-tile.is-focused .ico { color: var(--terra); transform: scale(1.08); }
+  .zen-tile.is-focused .zen-tile-meta { color: var(--terra); }
+</style>
+</head>
+<body>
+  <div class="bg-wash"></div>
+  <div class="layout">
+    <aside class="rail">
+      <div>
+        <div class="rail-top"><span class="seal"></span><span>Kyoto · Home</span></div>
+        <div class="clock-block">
+          <div class="zen-time" data-clock>19:27</div>
+          <div class="zen-date" data-date data-date-format="long">Friday, January 1</div>
+          <div class="zen-meta">Warm Evening · 68% Luminance</div>
+        </div>
+        <nav class="rail-nav">
+          <div class="nav-link active" data-focusable data-label="Home" data-action="Showing Home Sanctuary"><span class="ico" data-icon="home"></span><span>Home</span></div>
+          <div class="nav-link" data-focusable data-label="Apps" data-action="Opening App Shelf…"><span class="ico" data-icon="grid"></span><span>Applications</span></div>
+          <div class="nav-link" data-focusable data-label="Inputs" data-action="Opening HDMI & Cast…"><span class="ico" data-icon="hdmi"></span><span>Inputs</span></div>
+          <div class="nav-link" data-focusable data-label="Ambient" data-action="Entering Quiet Wall Mode…"><span class="ico" data-icon="moon"></span><span>Ambient</span></div>
+          <div class="nav-link" data-focusable data-label="Settings" data-action="Opening Projector Calibration…"><span class="ico" data-icon="settings"></span><span>Settings</span></div>
+        </nav>
+      </div>
+      <div class="rail-footer">
+        <span>HDMI 1 Ready</span>
+        <div class="rail-status">
+          <span data-icon="wifi"></span>
+          <span data-icon="bluetooth"></span>
+          <span data-icon="focus"></span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="canvas">
+      <div class="canvas-header">
+        <h1 class="section-heading">Evening Sanctuary</h1>
+        <div class="section-note">Quiet Projection · D-Pad Ready</div>
+      </div>
+
+      <section class="feature-grid">
+        <article class="stone-card" data-focusable data-focus-default data-label="Cinema Mode" data-action="Starting Evening Cinema…">
+          <svg class="en-so" viewBox="0 0 200 200" aria-hidden="true">
+            <circle cx="100" cy="100" r="78" fill="none" stroke="#E8DFD1" stroke-width="11" stroke-linecap="round" stroke-dasharray="435 60"/>
+          </svg>
+          <div>
+            <div class="card-kicker">Continue Watching</div>
+            <div class="card-title">Stillness in Winter</div>
+            <div class="card-sub">A slow-cinema architectural journey filmed across Kyoto, Naoshima, and the Japanese Alps.</div>
+          </div>
+          <div class="card-foot"><span class="dot"></span><span>Resume · 4K HDR · 34 min remaining</span></div>
+        </article>
+
+        <article class="stone-card" data-focusable data-label="Ambient Sound" data-action="Playing Cedar Rain Audio…">
+          <div>
+            <div class="card-kicker">Room Scene</div>
+            <div class="card-title">Cedar &amp; Rain</div>
+            <div class="card-sub">Low-glare warm canvas paired with subtle vinyl crackle and distant rainfall.</div>
+          </div>
+          <div class="card-foot"><span class="dot"></span><span>Dim brightness to 35%</span></div>
+        </article>
+      </section>
+
+      <section>
+        <div class="section-note" style="margin-bottom:1.6vh">Curated Channels</div>
+        <div class="tiles-grid">
+          <div class="zen-tile" data-focusable data-label="Netflix">
+            <span class="ico" data-icon="netflix"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">Netflix</span><span class="zen-tile-meta">Film</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="YouTube">
+            <span class="ico" data-icon="youtube"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">YouTube</span><span class="zen-tile-meta">4K</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="Plex">
+            <span class="ico" data-icon="plex"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">Plex</span><span class="zen-tile-meta">Local</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="Spotify">
+            <span class="ico" data-icon="spotify"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">Spotify</span><span class="zen-tile-meta">Audio</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="Apple TV">
+            <span class="ico" data-icon="appletv"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">Apple TV</span><span class="zen-tile-meta">Vision</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="Prime Video">
+            <span class="ico" data-icon="prime"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">Prime</span><span class="zen-tile-meta">Series</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="HDMI 1" data-action="Switched to HDMI 1">
+            <span class="ico" data-icon="hdmi"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">HDMI 1</span><span class="zen-tile-meta">Input</span></div>
+          </div>
+          <div class="zen-tile" data-focusable data-label="Keystone" data-action="Auto Keystone calibrated">
+            <span class="ico" data-icon="keystone"></span>
+            <div class="zen-tile-row"><span class="zen-tile-name">Optics</span><span class="zen-tile-meta">Calibrate</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    ProjectorUI.init({ id: 3, total: 10, name: 'Kyoto Zen' });
+  </script>
+</body>
+</html>

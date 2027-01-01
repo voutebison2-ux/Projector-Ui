@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>02 · Liquid Glass Aurora — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #070B18;
+    --ink: #F5F8FF;
+    --muted: rgba(232, 240, 255, 0.62);
+    --glass: rgba(255, 255, 255, 0.08);
+    --glass-strong: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.18);
+    --pui-accent: #7DD3FC;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Animated Aurora Mesh */
+  .aurora {
+    position: fixed; inset: -15%; z-index: 0; overflow: hidden; pointer-events: none;
+    filter: blur(70px);
+  }
+  .blob {
+    position: absolute; border-radius: 50%; opacity: 0.65;
+    animation: drift 18s ease-in-out infinite alternate;
+  }
+  .b1 {
+    width: 52vw; height: 52vw; top: -10%; left: 4%;
+    background: radial-gradient(circle, #38BDF8 0%, rgba(56,189,248,0) 70%);
+  }
+  .b2 {
+    width: 56vw; height: 56vw; top: 8%; right: -4%;
+    background: radial-gradient(circle, #8B5CF6 0%, rgba(139,92,246,0) 70%);
+    animation-delay: -6s; animation-duration: 22s;
+  }
+  .b3 {
+    width: 48vw; height: 48vw; bottom: -14%; left: 26%;
+    background: radial-gradient(circle, #14B8A6 0%, rgba(20,184,166,0) 70%);
+    animation-delay: -11s; animation-duration: 20s;
+  }
+  .b4 {
+    width: 34vw; height: 34vw; bottom: 18%; right: 20%;
+    background: radial-gradient(circle, #EC4899 0%, rgba(236,72,153,0) 70%);
+    opacity: 0.35; animation-duration: 25s;
+  }
+  @keyframes drift {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(5vw, -3vh) scale(1.12); }
+  }
+  .scrim {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(6,10,24,0.28) 0%, rgba(6,10,24,0.52) 100%);
+  }
+
+  .stage {
+    position: relative; z-index: 5;
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 3.6vh 4.5vw 4.2vh;
+  }
+
+  /* Glass base */
+  .glass {
+    background: linear-gradient(145deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04));
+    backdrop-filter: blur(28px) saturate(140%);
+    -webkit-backdrop-filter: blur(28px) saturate(140%);
+    border: 1px solid var(--border);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255,255,255,0.28);
+  }
+
+  /* Floating Top Pill Bar */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .pill-nav {
+    display: inline-flex; align-items: center; gap: 0.3vw;
+    padding: 0.55vh 0.5vw; border-radius: 999px;
+  }
+  .nav-item {
+    padding: 0.85vh 1.35vw; border-radius: 999px;
+    font-size: clamp(12px, 0.88vw, 15px); font-weight: 500;
+    color: var(--muted); transition: all 0.25s ease;
+  }
+  .nav-item.active {
+    background: rgba(255,255,255,0.14); color: #fff;
+  }
+  .nav-item.is-focused {
+    background: rgba(255,255,255,0.92); color: #0B1226;
+    box-shadow: 0 8px 24px rgba(125,211,252,0.4);
+  }
+  .status-cluster {
+    display: inline-flex; align-items: center; gap: 0.6vw;
+    padding: 0.55vh 0.9vw 0.55vh 1.2vw; border-radius: 999px;
+  }
+  .ico-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 2.3vw; height: 2.3vw; min-width: 32px; min-height: 32px;
+    border-radius: 50%; color: rgba(255,255,255,0.82);
+    transition: all 0.22s ease;
+  }
+  .ico-btn svg { width: 52%; height: 52%; }
+  .ico-btn.is-focused {
+    background: rgba(255,255,255,0.95); color: #0B1226;
+    transform: scale(1.08);
+  }
+  .top-clock {
+    font-size: clamp(13px, 0.95vw, 16px); font-weight: 600;
+    padding-left: 0.7vw; border-left: 1px solid rgba(255,255,255,0.18);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Ambient greeting */
+  .greeting {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    margin-top: 2vh;
+  }
+  .big-time {
+    font-size: clamp(44px, 5.2vw, 96px); font-weight: 300; line-height: 0.95;
+    letter-spacing: -0.04em; font-variant-numeric: tabular-nums;
+    text-shadow: 0 12px 36px rgba(0,0,0,0.22);
+  }
+  .big-sub {
+    font-size: clamp(12px, 0.95vw, 16px); color: var(--muted);
+    margin-top: 0.9vh; font-weight: 400; letter-spacing: 0.02em;
+  }
+  .weather-chip {
+    display: inline-flex; align-items: center; gap: 0.9vw;
+    padding: 1.2vh 1.5vw; border-radius: 20px;
+    font-size: clamp(12px, 0.9vw, 16px);
+  }
+  .weather-temp { font-size: 1.5em; font-weight: 500; }
+
+  /* Center Continue Watching Row */
+  .section-title {
+    font-size: clamp(11px, 0.8vw, 13px); letter-spacing: 0.16em; text-transform: uppercase;
+    color: rgba(255,255,255,0.58); margin-bottom: 1.6vh; font-weight: 500;
+  }
+  .cards-row {
+    display: grid; grid-template-columns: 1.45fr 1fr 1fr; gap: 1.4vw;
+  }
+  .media-card {
+    position: relative; height: 31vh; border-radius: 26px; overflow: hidden;
+    padding: 2.6vh 2vw; display: flex; flex-direction: column; justify-content: flex-end;
+    transition: all 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .media-bg {
+    position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0.85;
+  }
+  .media-bg svg { width: 100%; height: 100%; }
+  .media-content { position: relative; z-index: 2; }
+  .media-badge {
+    display: inline-flex; align-items: center; gap: 0.4vw;
+    padding: 0.4vh 0.75vw; border-radius: 999px;
+    background: rgba(255,255,255,0.16); backdrop-filter: blur(12px);
+    font-size: clamp(10px, 0.7vw, 12px); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    margin-bottom: 1.1vh;
+  }
+  .media-title {
+    font-size: clamp(20px, 2vw, 36px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1;
+  }
+  .media-meta {
+    font-size: clamp(11px, 0.82vw, 14px); color: rgba(255,255,255,0.72); margin-top: 0.6vh;
+  }
+  .progress {
+    margin-top: 1.4vh; height: 3px; width: 100%; border-radius: 99px;
+    background: rgba(255,255,255,0.2); overflow: hidden;
+  }
+  .progress > i {
+    display: block; height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #7DD3FC, #E0E7FF);
+  }
+  .media-card.is-focused {
+    transform: translateY(-8px) scale(1.022);
+    border-color: rgba(255,255,255,0.78);
+    box-shadow: 0 28px 64px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255,255,255,0.45), 0 0 42px rgba(125,211,252,0.34);
+  }
+
+  /* Bottom Floating Glass App Dock */
+  .dock-center {
+    display: flex; justify-content: center;
+  }
+  .dock {
+    display: inline-flex; align-items: center; gap: 0.9vw;
+    padding: 1.3vh 1.4vw; border-radius: 28px;
+  }
+  .app-tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7vh;
+    width: 6.4vw; height: 10.6vh; border-radius: 20px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.9);
+    transition: all 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .app-tile .ico {
+    width: 2vw; height: 2vw; min-width: 24px; min-height: 24px;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: transform 0.28s ease;
+  }
+  .app-tile .ico svg { width: 100%; height: 100%; }
+  .app-tile span.lbl {
+    font-size: clamp(10px, 0.74vw, 13px); font-weight: 500; opacity: 0.82;
+  }
+  .app-tile.is-focused {
+    transform: translateY(-10px) scale(1.1);
+    background: rgba(255,255,255,0.95);
+    border-color: #fff;
+    color: #0A1022;
+    box-shadow: 0 22px 44px rgba(0, 0, 0, 0.36), 0 0 34px rgba(165, 243, 252, 0.45);
+  }
+  .app-tile.is-focused span.lbl { opacity: 1; font-weight: 600; }
+  .app-tile.is-focused .ico { transform: scale(1.06); }
+  .dock-divider {
+    width: 1px; height: 6vh; background: rgba(255,255,255,0.16); margin: 0 0.2vw;
+  }
+</style>
+</head>
+<body>
+  <div class="aurora" aria-hidden="true">
+    <div class="blob b1"></div>
+    <div class="blob b2"></div>
+    <div class="blob b3"></div>
+    <div class="blob b4"></div>
+  </div>
+  <div class="scrim"></div>
+
+  <main class="stage">
+    <header class="topbar">
+      <nav class="pill-nav glass">
+        <div class="nav-item active" data-focusable data-label="Home" data-action="Already on Home">Home</div>
+        <div class="nav-item" data-focusable data-label="Explore" data-action="Opening Explore…">Explore</div>
+        <div class="nav-item" data-focusable data-label="Library" data-action="Opening Media Library…">Library</div>
+        <div class="nav-item" data-focusable data-label="Inputs" data-action="Opening HDMI & Cast Inputs…">Inputs</div>
+        <div class="nav-item" data-focusable data-label="Ambient" data-action="Starting Aurora Screensaver…">Ambient</div>
+      </nav>
+      <div class="status-cluster glass">
+        <div class="ico-btn" data-focusable data-label="Search" data-action="Opening Voice Search…"><span data-icon="search"></span></div>
+        <div class="ico-btn" data-focusable data-label="Wi-Fi" data-action="Wi-Fi 6E · Excellent"><span data-icon="wifi"></span></div>
+        <div class="ico-btn" data-focusable data-label="Bluetooth" data-action="Sonos Era 300 Connected"><span data-icon="bluetooth"></span></div>
+        <div class="ico-btn" data-focusable data-label="Focus" data-action="Running Auto Keystone & Focus…"><span data-icon="focus"></span></div>
+        <div class="ico-btn" data-focusable data-label="Settings" data-action="Opening System Settings…"><span data-icon="settings"></span></div>
+        <div class="top-clock" data-clock>19:27</div>
+      </div>
+    </header>
+
+    <section class="greeting">
+      <div>
+        <div class="big-time" data-clock>19:27</div>
+        <div class="big-sub"><span data-date data-date-format="long">Friday, January 1</span> · Good evening</div>
+      </div>
+      <div class="weather-chip glass">
+        <span style="width:1.4vw;height:1.4vw;min-width:18px;display:inline-flex;color:#7DD3FC" data-icon="sparkles"></span>
+        <div>
+          <div style="font-size:0.78em;color:var(--muted)">Ambient Mode</div>
+          <div style="font-weight:500">4K HDR · Eco Silent</div>
+        </div>
+        <div class="weather-temp" style="margin-left:0.6vw">12°</div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-title">Continue Watching</div>
+      <div class="cards-row">
+        <article class="media-card glass" data-focusable data-focus-default data-label="Severance" data-action="Resuming Severance S2 · E04…">
+          <div class="media-bg">
+            <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.45"/>
+                  <stop offset="100%" stop-color="#312E81" stop-opacity="0.72"/>
+                </linearGradient>
+              </defs>
+              <rect width="640" height="360" fill="url(#g1)"/>
+              <circle cx="480" cy="110" r="140" fill="#7DD3FC" fill-opacity="0.22"/>
+              <path d="M0 250 Q160 170 360 220 T640 160 L640 360 L0 360 Z" fill="#070B18" fill-opacity="0.45"/>
+            </svg>
+          </div>
+          <div class="media-content">
+            <div class="media-badge">Apple TV+ · 4K Vision</div>
+            <div class="media-title">Glass Horizon</div>
+            <div class="media-meta">Season 2 · Episode 4 · 28 min remaining</div>
+            <div class="progress"><i style="width:62%"></i></div>
+          </div>
+        </article>
+
+        <article class="media-card glass" data-focusable data-label="Coastal Drift" data-action="Resuming Coastal Drift…">
+          <div class="media-bg">
+            <svg viewBox="0 0 440 360" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.45"/>
+                  <stop offset="100%" stop-color="#0F172A" stop-opacity="0.78"/>
+                </linearGradient>
+              </defs>
+              <rect width="440" height="360" fill="url(#g2)"/>
+              <circle cx="110" cy="95" r="95" fill="#99F6E4" fill-opacity="0.22"/>
+              <rect x="0" y="215" width="440" height="145" fill="#070B18" fill-opacity="0.38"/>
+            </svg>
+          </div>
+          <div class="media-content">
+            <div class="media-badge">Netflix · Atmos</div>
+            <div class="media-title">Coastal Drift</div>
+            <div class="media-meta">Documentary · 19 min left</div>
+            <div class="progress"><i style="width:76%"></i></div>
+          </div>
+        </article>
+
+        <article class="media-card glass" data-focusable data-label="Late Night Lo-Fi" data-action="Playing Late Night Lo-Fi Visuals…">
+          <div class="media-bg">
+            <svg viewBox="0 0 440 360" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="g3" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#A855F7" stop-opacity="0.48"/>
+                  <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0.78"/>
+                </linearGradient>
+              </defs>
+              <rect width="440" height="360" fill="url(#g3)"/>
+              <circle cx="330" cy="120" r="110" fill="#F0ABFC" fill-opacity="0.24"/>
+              <path d="M0 240 L190 140 L440 260 L440 360 L0 360 Z" fill="#0B0620" fill-opacity="0.45"/>
+            </svg>
+          </div>
+          <div class="media-content">
+            <div class="media-badge">YouTube · 4K Live</div>
+            <div class="media-title">Ambient Prism</div>
+            <div class="media-meta">Visual wall loop · 60fps</div>
+            <div class="progress"><i style="width:38%"></i></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <div class="dock-center">
+      <div class="dock glass">
+        <div class="app-tile" data-focusable data-label="Netflix"><span class="ico" data-icon="netflix"></span><span class="lbl">Netflix</span></div>
+        <div class="app-tile" data-focusable data-label="YouTube"><span class="ico" data-icon="youtube"></span><span class="lbl">YouTube</span></div>
+        <div class="app-tile" data-focusable data-label="Disney+"><span class="ico" data-icon="disney"></span><span class="lbl">Disney+</span></div>
+        <div class="app-tile" data-focusable data-label="Prime Video"><span class="ico" data-icon="prime"></span><span class="lbl">Prime</span></div>
+        <div class="app-tile" data-focusable data-label="Plex"><span class="ico" data-icon="plex"></span><span class="lbl">Plex</span></div>
+        <div class="app-tile" data-focusable data-label="Spotify"><span class="ico" data-icon="spotify"></span><span class="lbl">Spotify</span></div>
+        <div class="dock-divider"></div>
+        <div class="app-tile" data-focusable data-label="HDMI 1" data-action="Switched to HDMI 1"><span class="ico" data-icon="hdmi"></span><span class="lbl">HDMI 1</span></div>
+        <div class="app-tile" data-focusable data-label="Cast" data-action="Wireless Cast ready…"><span class="ico" data-icon="cast"></span><span class="lbl">Cast</span></div>
+        <div class="app-tile" data-focusable data-label="Gaming" data-action="Launching Steam Link…"><span class="ico" data-icon="steam"></span><span class="lbl">Steam</span></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    ProjectorUI.init({ id: 2, total: 10, name: 'Liquid Glass Aurora' });
+  </script>
+</body>
+</html>

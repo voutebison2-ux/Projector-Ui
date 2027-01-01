@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>10 · Monolith OS — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #000000;
+    --ink: #FFFFFF;
+    --muted: rgba(255, 255, 255, 0.56);
+    --ambient: #E50914;
+    --pui-accent: #FFFFFF;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Signature Ambient Radial Wall-Glow synced to focused app */
+  .ambient-wall {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(62% 58% at 50% 42%, var(--ambient) 0%, transparent 68%),
+      radial-gradient(40% 40% at 50% 96%, var(--ambient) 0%, transparent 72%);
+    opacity: 0.34;
+    transition: background 0.65s ease, opacity 0.65s ease;
+  }
+  .ambient-dim {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 34%, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.92) 78%);
+  }
+
+  .stage {
+    position: relative; z-index: 5;
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 3.6vh 4.8vw 4.8vh;
+  }
+
+  /* Floating Top Pill Navigation */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .monolith-brand {
+    font-size: clamp(12px, 0.88vw, 15px); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+    color: rgba(255,255,255,0.88);
+  }
+  .nav-pill {
+    display: inline-flex; align-items: center; gap: 0.25vw;
+    padding: 0.55vh 0.55vw; border-radius: 999px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(22px);
+  }
+  .nav-btn {
+    padding: 0.85vh 1.3vw; border-radius: 999px;
+    font-size: clamp(12px, 0.88vw, 15px); font-weight: 500; color: var(--muted);
+    transition: all 0.22s ease;
+  }
+  .nav-btn.active { color: #fff; background: rgba(255,255,255,0.12); }
+  .nav-btn.is-focused { background: #FFFFFF; color: #000000; }
+  .top-clock {
+    font-size: clamp(14px, 1vw, 18px); font-weight: 500; color: rgba(255,255,255,0.88);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Large Spotlight Hero Banner */
+  .spotlight {
+    position: relative;
+    height: 44vh; border-radius: 30px; overflow: hidden;
+    background: rgba(14, 14, 18, 0.62);
+    border: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(24px);
+    padding: 5vh 4.2vw;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    box-shadow: 0 30px 70px rgba(0, 0, 0, 0.65);
+    transition: border-color 0.4s ease, box-shadow 0.4s ease;
+  }
+  .spot-glow {
+    position: absolute; right: -6%; top: -18%; width: 52%; height: 140%;
+    background: radial-gradient(circle, var(--ambient) 0%, transparent 66%);
+    opacity: 0.46; pointer-events: none; transition: background 0.6s ease;
+  }
+  .spot-badge {
+    display: inline-flex; align-items: center; gap: 0.5vw; align-self: flex-start;
+    padding: 0.5vh 0.9vw; border-radius: 999px;
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.16);
+    font-size: clamp(10px, 0.72vw, 12px); letter-spacing: 0.14em; text-transform: uppercase;
+    margin-bottom: 1.8vh; position: relative; z-index: 2;
+  }
+  .spot-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--ambient);
+    box-shadow: 0 0 12px var(--ambient); transition: background 0.4s ease;
+  }
+  .spot-title {
+    font-size: clamp(40px, 4.8vw, 88px); font-weight: 700; letter-spacing: -0.035em; line-height: 0.96;
+    position: relative; z-index: 2;
+  }
+  .spot-desc {
+    font-size: clamp(13px, 1.05vw, 19px); color: rgba(255,255,255,0.72);
+    margin-top: 1.4vh; max-width: 44vw; font-weight: 300; line-height: 1.45;
+    position: relative; z-index: 2;
+  }
+  .spot-cta {
+    display: inline-flex; align-items: center; gap: 0.6vw; align-self: flex-start;
+    margin-top: 2.8vh; padding: 1.3vh 1.9vw; border-radius: 999px;
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22);
+    font-size: clamp(13px, 0.94vw, 16px); font-weight: 600; color: #fff;
+    position: relative; z-index: 2; transition: all 0.25s ease;
+  }
+  .spot-cta .ico { width: 1vw; height: 1vw; min-width: 14px; display: inline-flex; }
+  .spot-cta .ico svg { width: 100%; height: 100%; }
+  .spot-cta.is-focused {
+    background: #FFFFFF; color: #000000; border-color: #FFFFFF;
+    transform: scale(1.04);
+    box-shadow: 0 14px 36px rgba(255,255,255,0.22);
+  }
+
+  /* Clean 6-across Flagship App Row */
+  .row-label {
+    font-size: clamp(11px, 0.78vw, 13px); letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 1.6vh;
+  }
+  .apps-row {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.2vw;
+  }
+  .app-card {
+    position: relative; height: 16.5vh; border-radius: 22px;
+    background: rgba(255,255,255,0.05);
+    border: 1.5px solid rgba(255,255,255,0.1);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.1vh;
+    color: rgba(255,255,255,0.88);
+    transition: all 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .app-card .ico {
+    width: 2.5vw; height: 2.5vw; min-width: 30px; min-height: 30px;
+    display: inline-flex; transition: transform 0.28s ease;
+  }
+  .app-card .ico svg { width: 100%; height: 100%; }
+  .app-card .name {
+    font-size: clamp(12px, 0.92vw, 16px); font-weight: 500;
+  }
+  .app-card.is-focused {
+    background: rgba(255,255,255,0.12);
+    border-color: #FFFFFF;
+    color: #FFFFFF;
+    transform: translateY(-8px) scale(1.05);
+    box-shadow: 0 24px 50px rgba(0,0,0,0.7), 0 0 42px var(--brand, #fff);
+  }
+  .app-card.is-focused .ico { transform: scale(1.12); }
+</style>
+</head>
+<body>
+  <div class="ambient-wall"></div>
+  <div class="ambient-dim"></div>
+
+  <main class="stage">
+    <header class="topbar">
+      <div class="monolith-brand">Monolith</div>
+      <nav class="nav-pill">
+        <div class="nav-btn" data-focusable data-label="Search" data-action="Opening Global Search…">Search</div>
+        <div class="nav-btn active" data-focusable data-label="Home" data-action="Monolith Home">Home</div>
+        <div class="nav-btn" data-focusable data-label="Movies" data-action="Opening Movies…">Movies</div>
+        <div class="nav-btn" data-focusable data-label="Apps" data-action="Opening All Apps…">Apps</div>
+        <div class="nav-btn" data-focusable data-label="Inputs" data-action="Opening Inputs (HDMI / Cast)…">Inputs</div>
+        <div class="nav-btn" data-focusable data-label="Settings" data-action="Opening Settings…">Settings</div>
+      </nav>
+      <div class="top-clock" data-clock>19:27</div>
+    </header>
+
+    <section class="spotlight">
+      <div class="spot-glow"></div>
+      <div class="spot-badge"><span class="spot-dot"></span><span id="spotTag">Featured Channel · 4K Dolby Vision</span></div>
+      <h1 class="spot-title" id="spotTitle">Netflix</h1>
+      <p class="spot-desc" id="spotDesc">Pure theater black meets adaptive ambient lighting. Move left and right across the row below to shift the room's wall glow in real time.</p>
+      <button class="spot-cta" type="button" data-focusable data-label="Open Featured App" data-action="Launching Netflix…">
+        <span class="ico" data-icon="play"></span><span>Launch</span>
+      </button>
+    </section>
+
+    <section>
+      <div class="row-label">Your Apps</div>
+      <div class="apps-row">
+        <div class="app-card" data-focusable data-focus-default data-label="Netflix" style="--brand:#E50914" data-color="#E50914" data-tag="Streaming · Dolby Vision &amp; Atmos" data-desc="Resume your series and films in calibrated reference contrast with warm crimson ambient glow.">
+          <span class="ico" data-icon="netflix"></span><span class="name">Netflix</span>
+        </div>
+        <div class="app-card" data-focusable data-label="YouTube" style="--brand:#FF3333" data-color="#FF3333" data-tag="Video · 4K 60fps" data-desc="Subscriptions, live concerts, and cinema-grade 4K visualizers tailored for wall projection.">
+          <span class="ico" data-icon="youtube"></span><span class="name">YouTube</span>
+        </div>
+        <div class="app-card" data-focusable data-label="Prime Video" style="--brand:#00A8E1" data-color="#00A8E1" data-tag="Streaming · HDR10+" data-desc="New studio releases and acclaimed originals illuminated by cool theater cyan.">
+          <span class="ico" data-icon="prime"></span><span class="name">Prime Video</span>
+        </div>
+        <div class="app-card" data-focusable data-label="Disney+" style="--brand:#2563EB" data-color="#2563EB" data-tag="IMAX Enhanced · 4K" data-desc="Expansive aspect ratios and deep midnight sapphire ambient light for family movie night.">
+          <span class="ico" data-icon="disney"></span><span class="name">Disney+</span>
+        </div>
+        <div class="app-card" data-focusable data-label="Spotify" style="--brand:#1DB954" data-color="#1DB954" data-tag="Audio · Spatial Listening" data-desc="Soft emerald wall glow paired with your evening playlists and lossless Bluetooth audio.">
+          <span class="ico" data-icon="spotify"></span><span class="name">Spotify</span>
+        </div>
+        <div class="app-card" data-focusable data-label="Plex" style="--brand:#E5A00D" data-color="#E5A00D" data-tag="Local Library · Lossless" data-desc="Direct-play your private film archive over Gigabit LAN with warm amber theater backlighting.">
+          <span class="ico" data-icon="plex"></span><span class="name">Plex</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    const root = document.documentElement;
+    const spotTag = document.getElementById('spotTag');
+    const spotTitle = document.getElementById('spotTitle');
+    const spotDesc = document.getElementById('spotDesc');
+    const ctaBtn = document.querySelector('.spot-cta');
+
+    document.addEventListener('projector:focus', (e) => {
+      const el = e.detail.el;
+      if (!el.dataset.color) return;
+      root.style.setProperty('--ambient', el.dataset.color);
+      spotTitle.textContent = el.dataset.label || '';
+      spotTag.textContent = el.dataset.tag || '';
+      spotDesc.textContent = el.dataset.desc || '';
+      if (ctaBtn) ctaBtn.setAttribute('data-action', `Launching ${el.dataset.label}…`);
+    });
+
+    ProjectorUI.init({ id: 10, total: 10, name: 'Monolith OS' });
+  </script>
+</body>
+</html>

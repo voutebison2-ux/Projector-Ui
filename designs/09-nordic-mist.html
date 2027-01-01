@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>09 · Nordic Fog — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #10161F;
+    --surface: #17202C;
+    --surface-hi: #1F2A3A;
+    --cream: #F2EFE9;
+    --muted: rgba(242, 239, 233, 0.56);
+    --sage: #A7C4B5;
+    --lavender: #B8B5E1;
+    --sand: #E6C9A8;
+    --line: rgba(242, 239, 233, 0.08);
+    --pui-accent: #A7C4B5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--cream);
+    font-family: 'DM Sans', -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .fog {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(50% 55% at 18% 20%, rgba(167,196,181,0.12) 0%, transparent 72%),
+      radial-gradient(45% 55% at 86% 78%, rgba(184,181,225,0.12) 0%, transparent 72%);
+  }
+
+  .shell {
+    position: relative; z-index: 5;
+    width: 100%; height: 100%;
+    padding: 4vh 4.2vw 4.4vh;
+    display: flex; flex-direction: column; gap: 2.6vh;
+  }
+
+  /* Gentle Topbar */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .hello {
+    display: flex; align-items: baseline; gap: 1vw;
+  }
+  .hello h1 { font-size: clamp(22px, 1.9vw, 34px); font-weight: 500; letter-spacing: -0.02em; }
+  .hello span { font-size: clamp(12px, 0.9vw, 15px); color: var(--muted); }
+  .top-meta {
+    display: flex; align-items: center; gap: 0.7vw;
+  }
+  .soft-pill {
+    display: inline-flex; align-items: center; gap: 0.45vw;
+    padding: 0.85vh 1.15vw; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--line);
+    font-size: clamp(11px, 0.82vw, 14px); color: var(--cream);
+    transition: all 0.24s ease;
+  }
+  .soft-pill .ico { width: 1vw; height: 1vw; min-width: 14px; display: inline-flex; color: var(--sage); }
+  .soft-pill .ico svg { width: 100%; height: 100%; }
+  .soft-pill.is-focused {
+    background: var(--sage); color: #10161F; border-color: var(--sage);
+  }
+  .soft-pill.is-focused .ico { color: #10161F; }
+  .clock-badge {
+    font-size: clamp(16px, 1.25vw, 22px); font-weight: 500;
+    padding-left: 0.9vw; font-variant-numeric: tabular-nums;
+  }
+
+  /* Generous Rounded Bento Layout */
+  .bento {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    grid-template-rows: 1.15fr 0.85fr;
+    gap: 1.6vw;
+    flex: 1; min-height: 0;
+  }
+  .card {
+    background: var(--surface);
+    border: 1.5px solid var(--line);
+    border-radius: 28px;
+    padding: 3vh 2.4vw;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    overflow: hidden; position: relative;
+  }
+  .card.is-focused {
+    background: var(--surface-hi);
+    border-color: var(--sage);
+    transform: translateY(-4px);
+    box-shadow: 0 22px 46px rgba(0, 0, 0, 0.34);
+  }
+
+  /* Hero Continue Watching Card */
+  .hero-card {
+    background: linear-gradient(145deg, #1A2734, #141C27);
+  }
+  .hero-art {
+    position: absolute; right: 0; top: 0; width: 55%; height: 100%; opacity: 0.4; pointer-events: none;
+  }
+  .hero-tag {
+    display: inline-flex; align-items: center; gap: 0.45vw; align-self: flex-start;
+    padding: 0.55vh 1vw; border-radius: 999px;
+    background: rgba(167,196,181,0.16); color: var(--sage);
+    font-size: clamp(10px, 0.74vw, 13px); font-weight: 500;
+  }
+  .hero-title {
+    font-size: clamp(28px, 3vw, 54px); font-weight: 500; letter-spacing: -0.025em; line-height: 1.05;
+    margin-top: 1.6vh; max-width: 72%;
+  }
+  .hero-sub {
+    font-size: clamp(12px, 0.92vw, 16px); color: var(--muted); margin-top: 0.9vh;
+  }
+  .hero-progress {
+    display: flex; align-items: center; gap: 1vw; margin-top: 2vh; max-width: 70%;
+    font-size: clamp(11px, 0.8vw, 13px); color: var(--sage);
+  }
+  .track { flex: 1; height: 5px; border-radius: 99px; background: rgba(242,239,233,0.12); overflow: hidden; }
+  .track i { display: block; width: 64%; height: 100%; background: var(--sage); border-radius: 99px; }
+
+  /* Pinned Apps 2x3 Cluster */
+  .card-label {
+    font-size: clamp(11px, 0.8vw, 13px); font-weight: 500; color: var(--muted);
+    letter-spacing: 0.04em; margin-bottom: 1.6vh;
+  }
+  .app-cluster {
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr);
+    gap: 1vh 0.9vw; flex: 1;
+  }
+  .app-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8vh;
+    border-radius: 20px; background: rgba(242,239,233,0.04); border: 1.5px solid transparent;
+    color: var(--cream); font-size: clamp(11px, 0.84vw, 14px);
+    transition: all 0.24s ease;
+  }
+  .app-item .ico { width: 1.9vw; height: 1.9vw; min-width: 24px; display: inline-flex; color: var(--lavender); }
+  .app-item .ico svg { width: 100%; height: 100%; }
+  .app-item.is-focused {
+    background: var(--lavender); color: #10161F; border-color: var(--lavender);
+    transform: translateY(-3px) scale(1.03);
+    box-shadow: 0 12px 26px rgba(184,181,225,0.28);
+  }
+  .app-item.is-focused .ico { color: #10161F; }
+
+  /* Bottom Left: Inputs & Cast */
+  .inputs-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1vw; flex: 1;
+  }
+  .in-tile {
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 2vh 1.4vw; border-radius: 20px;
+    background: rgba(242,239,233,0.04); border: 1.5px solid transparent;
+    transition: all 0.24s ease;
+  }
+  .in-tile .ico { width: 1.7vw; height: 1.7vw; min-width: 22px; display: inline-flex; color: var(--sand); }
+  .in-tile .ico svg { width: 100%; height: 100%; }
+  .in-name { font-size: clamp(14px, 1.05vw, 19px); font-weight: 500; }
+  .in-sub { font-size: clamp(10px, 0.74vw, 13px); color: var(--muted); }
+  .in-tile.is-focused {
+    background: var(--sand); color: #14161A; border-color: var(--sand);
+    transform: translateY(-3px);
+  }
+  .in-tile.is-focused .ico,
+  .in-tile.is-focused .in-sub { color: #14161A; opacity: 0.8; }
+
+  /* Bottom Right: Evening Comfort Controls */
+  .controls-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1vw; flex: 1;
+  }
+  .ctrl-tile {
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 2vh 1.3vw; border-radius: 20px;
+    background: rgba(242,239,233,0.04); border: 1.5px solid transparent;
+    transition: all 0.24s ease;
+  }
+  .ctrl-tile .ico { width: 1.5vw; height: 1.5vw; min-width: 20px; display: inline-flex; color: var(--sage); }
+  .ctrl-tile .ico svg { width: 100%; height: 100%; }
+  .ctrl-val { font-size: clamp(18px, 1.5vw, 28px); font-weight: 500; }
+  .ctrl-lbl { font-size: clamp(10px, 0.74vw, 13px); color: var(--muted); }
+  .ctrl-tile.is-focused {
+    background: var(--sage); color: #10161F; border-color: var(--sage);
+    transform: translateY(-3px);
+  }
+  .ctrl-tile.is-focused .ico,
+  .ctrl-tile.is-focused .ctrl-lbl { color: #10161F; opacity: 0.82; }
+</style>
+</head>
+<body>
+  <div class="fog"></div>
+  <main class="shell">
+    <header class="topbar">
+      <div class="hello">
+        <h1>Good evening</h1>
+        <span data-date data-date-format="long">Friday, January 1</span>
+      </div>
+      <div class="top-meta">
+        <div class="soft-pill" data-focusable data-label="Search" data-action="Opening calm search…"><span class="ico" data-icon="search"></span><span>Search</span></div>
+        <div class="soft-pill" data-focusable data-label="Auto Focus" data-action="Optics softly focused"><span class="ico" data-icon="focus"></span><span>Focus</span></div>
+        <div class="soft-pill" data-focusable data-label="Settings" data-action="Opening projector settings…"><span class="ico" data-icon="settings"></span></div>
+        <div class="clock-badge" data-clock>19:27</div>
+      </div>
+    </header>
+
+    <section class="bento">
+      <!-- Hero -->
+      <article class="card hero-card" data-focusable data-focus-default data-label="Nordic Night" data-action="Resuming Nordic Night…">
+        <svg class="hero-art" viewBox="0 0 400 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <circle cx="290" cy="110" r="110" fill="#A7C4B5" fill-opacity="0.28"/>
+          <circle cx="220" cy="210" r="120" fill="#B8B5E1" fill-opacity="0.2"/>
+          <path d="M40 320 Q160 150 280 210 T400 130 L400 320 Z" fill="#10161F" fill-opacity="0.5"/>
+        </svg>
+        <div style="position:relative;z-index:2">
+          <div class="hero-tag">Low-Glare Cinema · Continue</div>
+          <h2 class="hero-title">Fjord &amp; Quiet Snow</h2>
+          <p class="hero-sub">Eye-friendly pastel dark mode tuned for late-night viewing.</p>
+        </div>
+        <div class="hero-progress" style="position:relative;z-index:2">
+          <div class="track"><i></i></div>
+          <span>36 min left</span>
+        </div>
+      </article>
+
+      <!-- Pinned Apps -->
+      <div class="card" style="padding:2.6vh 2vw">
+        <div class="card-label">Pinned Apps</div>
+        <div class="app-cluster">
+          <div class="app-item" data-focusable data-label="Netflix"><span class="ico" data-icon="netflix"></span><span>Netflix</span></div>
+          <div class="app-item" data-focusable data-label="YouTube"><span class="ico" data-icon="youtube"></span><span>YouTube</span></div>
+          <div class="app-item" data-focusable data-label="Disney+"><span class="ico" data-icon="disney"></span><span>Disney+</span></div>
+          <div class="app-item" data-focusable data-label="Prime Video"><span class="ico" data-icon="prime"></span><span>Prime</span></div>
+          <div class="app-item" data-focusable data-label="Plex"><span class="ico" data-icon="plex"></span><span>Plex</span></div>
+          <div class="app-item" data-focusable data-label="Spotify"><span class="ico" data-icon="spotify"></span><span>Spotify</span></div>
+        </div>
+      </div>
+
+      <!-- Inputs & Cast -->
+      <div class="card" style="padding:2.6vh 2vw">
+        <div class="card-label">Inputs &amp; Cast</div>
+        <div class="inputs-grid">
+          <div class="in-tile" data-focusable data-label="HDMI 1" data-action="Switched to HDMI 1">
+            <span class="ico" data-icon="hdmi"></span>
+            <div><div class="in-name">HDMI 1</div><div class="in-sub">Console · 4K</div></div>
+          </div>
+          <div class="in-tile" data-focusable data-label="Wireless Cast" data-action="Ready for AirPlay 2">
+            <span class="ico" data-icon="cast"></span>
+            <div><div class="in-name">Cast</div><div class="in-sub">AirPlay / Mirror</div></div>
+          </div>
+          <div class="in-tile" data-focusable data-label="USB Drive" data-action="Opening USB Media…">
+            <span class="ico" data-icon="usb"></span>
+            <div><div class="in-name">USB</div><div class="in-sub">Local Files</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comfort Quick Controls -->
+      <div class="card" style="padding:2.6vh 2vw">
+        <div class="card-label">Night Comfort</div>
+        <div class="controls-grid">
+          <div class="ctrl-tile" data-focusable data-label="Sleep Timer" data-action="Sleep timer set: 60 min">
+            <span class="ico" data-icon="moon"></span>
+            <div><div class="ctrl-val">60m</div><div class="ctrl-lbl">Sleep Timer</div></div>
+          </div>
+          <div class="ctrl-tile" data-focusable data-label="Brightness" data-action="Soft night dimming: 52%">
+            <span class="ico" data-icon="brightness"></span>
+            <div><div class="ctrl-val">52%</div><div class="ctrl-lbl">Brightness</div></div>
+          </div>
+          <div class="ctrl-tile" data-focusable data-label="Volume" data-action="Volume: 38% (Night Mode)">
+            <span class="ico" data-icon="volume"></span>
+            <div><div class="ctrl-val">38%</div><div class="ctrl-lbl">Volume</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    ProjectorUI.init({ id: 9, total: 10, name: 'Nordic Fog' });
+  </script>
+</body>
+</html>

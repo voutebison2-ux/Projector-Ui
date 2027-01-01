@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>07 · Horizon Canvas — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ink: #F3F6FB;
+    --muted: rgba(243, 246, 251, 0.62);
+    --glow: #93C5FD;
+    --pui-accent: #93C5FD;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: #0B1220; color: var(--ink);
+    font-family: 'Inter', -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Full-bleed atmospheric twilight horizon art installation */
+  .canvas-art {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  }
+  .canvas-art svg { width: 100%; height: 100%; }
+
+  .stage {
+    position: relative; z-index: 5;
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 5vh 5vw 5.4vh;
+  }
+
+  /* Sparse top row */
+  .topbar {
+    display: flex; align-items: flex-start; justify-content: space-between;
+  }
+  .time-stack {
+    display: flex; flex-direction: column;
+  }
+  .thin-clock {
+    font-size: clamp(58px, 6.8vw, 126px);
+    font-weight: 200; line-height: 0.92; letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 10px 40px rgba(4, 9, 24, 0.45);
+  }
+  .thin-date {
+    margin-top: 1.2vh;
+    font-size: clamp(13px, 1vw, 18px); font-weight: 300; letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+
+  .quick-pills {
+    display: flex; align-items: center; gap: 0.65vw;
+  }
+  .qpill {
+    display: inline-flex; align-items: center; gap: 0.45vw;
+    padding: 0.9vh 1.15vw; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.34);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.14);
+    font-size: clamp(11px, 0.8vw, 14px); color: rgba(255,255,255,0.82);
+    transition: all 0.25s ease;
+  }
+  .qpill .ico { width: 1vw; height: 1vw; min-width: 14px; display: inline-flex; }
+  .qpill .ico svg { width: 100%; height: 100%; }
+  .qpill.is-focused {
+    background: rgba(255,255,255,0.95); color: #0B1220; border-color: #fff;
+    box-shadow: 0 10px 30px rgba(147,197,253,0.4);
+  }
+
+  /* Intentional 70%+ open wall space with subtle dynamic spotlight label */
+  .dock-zone {
+    display: flex; flex-direction: column; align-items: center; gap: 2.2vh;
+  }
+  .focus-caption {
+    font-size: clamp(12px, 0.95vw, 17px); font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase;
+    color: rgba(255,255,255,0.86);
+    text-shadow: 0 4px 18px rgba(0,0,0,0.65);
+    min-height: 1.4em;
+    transition: opacity 0.25s ease;
+  }
+  .horizon-dock {
+    display: inline-flex; align-items: center; gap: 1.1vw;
+    padding: 1.6vh 1.8vw; border-radius: 30px;
+    background: rgba(11, 16, 30, 0.44);
+    backdrop-filter: blur(30px) saturate(140%);
+    -webkit-backdrop-filter: blur(30px) saturate(140%);
+    border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .squircle {
+    position: relative;
+    width: 4.8vw; height: 4.8vw; min-width: 58px; min-height: 58px;
+    border-radius: 26%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: rgba(255,255,255,0.9);
+    transition: all 0.28s cubic-bezier(0.2, 0.85, 0.25, 1);
+  }
+  .squircle .ico { width: 46%; height: 46%; display: inline-flex; }
+  .squircle .ico svg { width: 100%; height: 100%; }
+  .squircle::after {
+    content: ""; position: absolute; bottom: -10px; width: 4px; height: 4px; border-radius: 50%;
+    background: #fff; opacity: 0; transition: opacity 0.25s ease;
+  }
+  .squircle.is-focused {
+    transform: translateY(-12px) scale(1.2);
+    background: #FFFFFF;
+    color: #0B1220;
+    border-color: #FFFFFF;
+    box-shadow: 0 22px 44px rgba(0,0,0,0.45), 0 0 38px var(--item-glow, rgba(147,197,253,0.65));
+  }
+  .squircle.is-focused::after { opacity: 1; }
+  .dock-sep {
+    width: 1px; height: 3.4vw; background: rgba(255,255,255,0.18); margin: 0 0.2vw;
+  }
+</style>
+</head>
+<body>
+  <div class="canvas-art" aria-hidden="true">
+    <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#0E1A33" />
+          <stop offset="38%" stop-color="#273659" />
+          <stop offset="62%" stop-color="#7B5D75" />
+          <stop offset="76%" stop-color="#D49578" />
+          <stop offset="100%" stop-color="#1A2238" />
+        </linearGradient>
+        <radialGradient id="sunGlow" cx="62%" cy="66%" r="30%">
+          <stop offset="0%" stop-color="#FFE4C2" stop-opacity="0.72" />
+          <stop offset="40%" stop-color="#E6A17E" stop-opacity="0.28" />
+          <stop offset="100%" stop-color="#E6A17E" stop-opacity="0" />
+        </radialGradient>
+        <linearGradient id="m1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3B3A57" />
+          <stop offset="100%" stop-color="#181F36" />
+        </linearGradient>
+        <linearGradient id="m2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1F2840" />
+          <stop offset="100%" stop-color="#0B1120" />
+        </linearGradient>
+        <linearGradient id="m3" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#11182A" />
+          <stop offset="100%" stop-color="#070B14" />
+        </linearGradient>
+      </defs>
+      <rect width="1920" height="1080" fill="url(#sky)" />
+      <!-- Subtle stars -->
+      <g fill="#FFFFFF" fill-opacity="0.55">
+        <circle cx="240" cy="110" r="1.4"/><circle cx="480" cy="70" r="1"/>
+        <circle cx="760" cy="145" r="1.2"/><circle cx="1120" cy="88" r="1.6"/>
+        <circle cx="1410" cy="130" r="1.1"/><circle cx="1680" cy="95" r="1.4"/>
+        <circle cx="940" cy="210" r="0.9"/><circle cx="1550" cy="220" r="1"/>
+      </g>
+      <!-- Warm rising/setting orb -->
+      <circle cx="1190" cy="690" r="460" fill="url(#sunGlow)" />
+      <circle cx="1190" cy="690" r="68" fill="#FFF0D9" fill-opacity="0.72" />
+      <!-- Layered alpine silhouettes -->
+      <path d="M0 670 Q280 570 520 650 T1080 610 T1600 640 T1920 580 L1920 1080 L0 1080 Z" fill="url(#m1)" fill-opacity="0.78" />
+      <path d="M0 740 Q320 650 660 720 T1290 680 T1920 710 L1920 1080 L0 1080 Z" fill="url(#m2)" fill-opacity="0.88" />
+      <path d="M0 835 Q410 770 860 820 T1640 785 L1920 825 L1920 1080 L0 1080 Z" fill="url(#m3)" />
+    </svg>
+  </div>
+
+  <main class="stage">
+    <header class="topbar">
+      <div class="time-stack">
+        <div class="thin-clock" data-clock>19:27</div>
+        <div class="thin-date"><span data-date data-date-format="long">Friday, January 1</span> · Twilight · 12°</div>
+      </div>
+      <div class="quick-pills">
+        <div class="qpill" data-focusable data-label="Search" data-action="Opening Search…"><span class="ico" data-icon="search"></span><span>Search</span></div>
+        <div class="qpill" data-focusable data-label="Wi-Fi" data-action="Connected to Home-5G"><span class="ico" data-icon="wifi"></span></div>
+        <div class="qpill" data-focusable data-label="Brightness" data-action="Eco Soft · 70% Luminance"><span class="ico" data-icon="brightness"></span></div>
+        <div class="qpill" data-focusable data-label="Focus" data-action="Auto Focus Ready"><span class="ico" data-icon="focus"></span></div>
+        <div class="qpill" data-focusable data-label="Settings" data-action="Opening Settings…"><span class="ico" data-icon="settings"></span></div>
+      </div>
+    </header>
+
+    <section class="dock-zone">
+      <div class="focus-caption" id="dockCaption">Netflix</div>
+      <div class="horizon-dock">
+        <div class="squircle" data-focusable data-focus-default data-label="Netflix" style="--item-glow:rgba(229,9,20,0.65)"><span class="ico" data-icon="netflix"></span></div>
+        <div class="squircle" data-focusable data-label="YouTube" style="--item-glow:rgba(255,68,68,0.6)"><span class="ico" data-icon="youtube"></span></div>
+        <div class="squircle" data-focusable data-label="Disney+" style="--item-glow:rgba(96,165,250,0.65)"><span class="ico" data-icon="disney"></span></div>
+        <div class="squircle" data-focusable data-label="Prime Video" style="--item-glow:rgba(56,189,248,0.65)"><span class="ico" data-icon="prime"></span></div>
+        <div class="squircle" data-focusable data-label="Plex" style="--item-glow:rgba(251,191,36,0.65)"><span class="ico" data-icon="plex"></span></div>
+        <div class="squircle" data-focusable data-label="Spotify" style="--item-glow:rgba(74,222,128,0.65)"><span class="ico" data-icon="spotify"></span></div>
+        <div class="dock-sep"></div>
+        <div class="squircle" data-focusable data-label="HDMI 1 · Console" data-action="Switched to HDMI 1" style="--item-glow:rgba(196,181,253,0.65)"><span class="ico" data-icon="hdmi"></span></div>
+        <div class="squircle" data-focusable data-label="Wireless Cast" data-action="AirPlay & Cast ready" style="--item-glow:rgba(147,197,253,0.65)"><span class="ico" data-icon="cast"></span></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    const cap = document.getElementById('dockCaption');
+    document.addEventListener('projector:focus', (e) => {
+      const lbl = e.detail.el.getAttribute('data-label');
+      if (lbl) cap.textContent = lbl;
+    });
+    ProjectorUI.init({ id: 7, total: 10, name: 'Horizon Canvas' });
+  </script>
+</body>
+</html>

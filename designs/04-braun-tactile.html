@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>04 · Braun Tactile — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #17191C;
+    --panel: #1F2227;
+    --panel-hi: #272B31;
+    --ink: #EEF0F2;
+    --muted: #848B96;
+    --line: rgba(238, 240, 242, 0.12);
+    --orange: #FF4F00;
+    --green: #38D39F;
+    --pui-accent: #FF4F00;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: 'Space Grotesk', -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+  /* Industrial grid shell */
+  .grid-shell {
+    display: grid;
+    grid-template-rows: 7.5vh 27vh 1fr;
+    width: 100%; height: 100%;
+    padding: 2.2vh 2.2vw;
+    gap: 1.2vh;
+  }
+
+  .module {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    position: relative;
+  }
+
+  /* Header Bar */
+  .header-row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 1.2vh;
+  }
+  .brand-mod {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 1.8vw;
+  }
+  .brand-left { display: flex; align-items: center; gap: 1vw; }
+  .brand-mark {
+    width: 12px; height: 12px; border-radius: 50%; background: var(--orange);
+    box-shadow: 0 0 12px rgba(255,79,0,0.5);
+  }
+  .brand-name { font-weight: 700; font-size: clamp(13px, 1vw, 18px); letter-spacing: 0.08em; text-transform: uppercase; }
+  .brand-code { font-size: clamp(10px, 0.72vw, 12px); color: var(--muted); letter-spacing: 0.12em; }
+  .sys-btn {
+    display: flex; align-items: center; gap: 0.6vw;
+    padding: 0 1.6vw; height: 100%;
+    font-size: clamp(11px, 0.78vw, 13px); letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--ink); transition: all 0.18s ease;
+  }
+  .sys-btn .ico { width: 1.1vw; height: 1.1vw; min-width: 15px; display: inline-flex; color: var(--muted); }
+  .sys-btn .ico svg { width: 100%; height: 100%; }
+  .sys-btn.is-focused {
+    background: var(--orange); border-color: var(--orange); color: #111;
+  }
+  .sys-btn.is-focused .ico { color: #111; }
+
+  /* Upper Hardware Row: Clock + Signal Switches */
+  .upper-row {
+    display: grid; grid-template-columns: 38vw 1fr; gap: 1.2vh;
+  }
+  .clock-mod {
+    padding: 2.6vh 2.2vw; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .mod-label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: clamp(10px, 0.68vw, 12px); letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .dot-matrix-clock {
+    display: flex; align-items: baseline; gap: 0.7vw;
+  }
+  .clock-digits {
+    font-size: clamp(54px, 6.4vw, 118px); font-weight: 600; line-height: 0.9;
+    letter-spacing: -0.04em; font-variant-numeric: tabular-nums;
+  }
+  .clock-sec {
+    font-size: clamp(18px, 1.8vw, 32px); color: var(--orange); font-weight: 500;
+  }
+  .clock-foot {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-top: 1.4vh; border-top: 1px solid var(--line);
+    font-size: clamp(11px, 0.78vw, 13px); color: var(--muted);
+  }
+
+  .switches-mod {
+    padding: 2.2vh 1.8vw; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .switch-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.9vw; flex: 1; margin-top: 1.6vh;
+  }
+  .toggle-key {
+    background: #171A1E;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 6px;
+    padding: 1.8vh 1.1vw;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.18s ease;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.04), 0 4px 0 rgba(0,0,0,0.35);
+  }
+  .led-row { display: flex; align-items: center; justify-content: space-between; }
+  .led {
+    width: 8px; height: 8px; border-radius: 50%; background: #3A3F47;
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.6);
+  }
+  .led.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .led.amber { background: var(--orange); box-shadow: 0 0 10px var(--orange); }
+  .toggle-key .ico { width: 1.6vw; height: 1.6vw; min-width: 22px; display: inline-flex; color: var(--ink); }
+  .toggle-key .ico svg { width: 100%; height: 100%; }
+  .tk-name { font-size: clamp(12px, 0.9vw, 16px); font-weight: 600; }
+  .tk-spec { font-size: clamp(9px, 0.65vw, 11px); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .toggle-key.is-focused {
+    background: var(--orange); border-color: var(--orange); color: #111;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 0 rgba(160, 48, 0, 0.9), 0 14px 28px rgba(255, 79, 0, 0.28);
+  }
+  .toggle-key.is-focused .ico,
+  .toggle-key.is-focused .tk-spec { color: #111; opacity: 0.85; }
+  .toggle-key.is-focused .led { background: #111; box-shadow: none; }
+
+  /* Lower Precision App Grid */
+  .apps-mod {
+    padding: 2.2vh 1.8vw; display: flex; flex-direction: column;
+  }
+  .app-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr);
+    gap: 1vh 0.9vw; flex: 1; margin-top: 1.6vh;
+  }
+  .pad {
+    background: #171A1E;
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 6px;
+    padding: 2.2vh 1.6vw;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+  .pad-top {
+    display: flex; align-items: flex-start; justify-content: space-between;
+  }
+  .pad .ico { width: 2vw; height: 2vw; min-width: 24px; display: inline-flex; color: var(--ink); }
+  .pad .ico svg { width: 100%; height: 100%; }
+  .pad-num {
+    font-size: clamp(10px, 0.72vw, 12px); color: var(--muted);
+  }
+  .pad-title { font-size: clamp(16px, 1.35vw, 24px); font-weight: 600; letter-spacing: -0.02em; }
+  .pad-sub { font-size: clamp(10px, 0.72vw, 12px); color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 0.4vh; }
+  .pad.is-focused {
+    background: var(--orange); border-color: var(--orange); color: #0F0F10;
+    transform: scale(1.018);
+    box-shadow: 0 16px 36px rgba(255, 79, 0, 0.28);
+  }
+  .pad.is-focused .ico,
+  .pad.is-focused .pad-num,
+  .pad.is-focused .pad-sub { color: #0F0F10; opacity: 0.86; }
+
+  /* Subtle perforated speaker pattern on clock footer corner */
+  .perf {
+    display: inline-grid; grid-template-columns: repeat(6, 4px); gap: 4px; opacity: 0.45;
+  }
+  .perf i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink); }
+</style>
+</head>
+<body>
+  <div class="grid-shell">
+    <!-- Top Header -->
+    <div class="header-row">
+      <div class="module brand-mod">
+        <div class="brand-left">
+          <span class="brand-mark"></span>
+          <span class="brand-name">PRJ-04 / Tactile OS</span>
+        </div>
+        <span class="brand-code mono">4K60 · HDR10 · LASER 2200LM</span>
+      </div>
+      <div class="module sys-btn mono" data-focusable data-label="Search" data-action="Opening Command Search…">
+        <span class="ico" data-icon="search"></span><span>Search</span>
+      </div>
+      <div class="module sys-btn mono" data-focusable data-label="Settings" data-action="Opening Hardware Menu…">
+        <span class="ico" data-icon="settings"></span><span>System</span>
+      </div>
+    </div>
+
+    <!-- Clock + Tactile Switch Row -->
+    <div class="upper-row">
+      <section class="module clock-mod">
+        <div class="mod-label mono"><span>Local Time</span><span>UNIT 01 · READY</span></div>
+        <div class="dot-matrix-clock">
+          <div class="clock-digits" data-clock>19:27</div>
+          <div class="clock-sec mono" data-clock-seconds>03</div>
+        </div>
+        <div class="clock-foot mono">
+          <span data-date data-date-format="long">Friday, January 1</span>
+          <span class="perf" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+      </section>
+
+      <section class="module switches-mod">
+        <div class="mod-label mono"><span>I/O &amp; Optics Control</span><span>Tactile Bus</span></div>
+        <div class="switch-grid">
+          <div class="toggle-key" data-focusable data-label="HDMI 1" data-action="Input switched: HDMI 1">
+            <div class="led-row"><span class="ico" data-icon="hdmi"></span><span class="led on"></span></div>
+            <div><div class="tk-name">HDMI 1</div><div class="tk-spec mono">4K 120Hz</div></div>
+          </div>
+          <div class="toggle-key" data-focusable data-label="HDMI 2" data-action="Input switched: HDMI 2">
+            <div class="led-row"><span class="ico" data-icon="gamepad"></span><span class="led"></span></div>
+            <div><div class="tk-name">HDMI 2</div><div class="tk-spec mono">Console</div></div>
+          </div>
+          <div class="toggle-key" data-focusable data-label="Cast" data-action="Wireless Cast active">
+            <div class="led-row"><span class="ico" data-icon="cast"></span><span class="led"></span></div>
+            <div><div class="tk-name">Cast</div><div class="tk-spec mono">AirPlay 2</div></div>
+          </div>
+          <div class="toggle-key" data-focusable data-label="Auto Focus" data-action="Laser focus calibrated">
+            <div class="led-row"><span class="ico" data-icon="focus"></span><span class="led amber"></span></div>
+            <div><div class="tk-name">Focus</div><div class="tk-spec mono">Auto TOF</div></div>
+          </div>
+          <div class="toggle-key" data-focusable data-label="Keystone" data-action="Geometry squared">
+            <div class="led-row"><span class="ico" data-icon="keystone"></span><span class="led on"></span></div>
+            <div><div class="tk-name">Keystone</div><div class="tk-spec mono">Locked</div></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Main Precision App Grid -->
+    <section class="module apps-mod">
+      <div class="mod-label mono"><span>Media Deck</span><span>D-Pad Matrix · 08 Channels</span></div>
+      <div class="app-grid">
+        <div class="pad" data-focusable data-focus-default data-label="Netflix">
+          <div class="pad-top"><span class="ico" data-icon="netflix"></span><span class="pad-num mono">CH 01</span></div>
+          <div><div class="pad-title">Netflix</div><div class="pad-sub mono">4K · Atmos</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="YouTube">
+          <div class="pad-top"><span class="ico" data-icon="youtube"></span><span class="pad-num mono">CH 02</span></div>
+          <div><div class="pad-title">YouTube</div><div class="pad-sub mono">60fps Stream</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="Prime Video">
+          <div class="pad-top"><span class="ico" data-icon="prime"></span><span class="pad-num mono">CH 03</span></div>
+          <div><div class="pad-title">Prime Video</div><div class="pad-sub mono">HDR10+</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="Disney+">
+          <div class="pad-top"><span class="ico" data-icon="disney"></span><span class="pad-num mono">CH 04</span></div>
+          <div><div class="pad-title">Disney+</div><div class="pad-sub mono">IMAX Enhanced</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="Plex">
+          <div class="pad-top"><span class="ico" data-icon="plex"></span><span class="pad-num mono">CH 05</span></div>
+          <div><div class="pad-title">Plex</div><div class="pad-sub mono">Local NAS</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="Spotify">
+          <div class="pad-top"><span class="ico" data-icon="spotify"></span><span class="pad-num mono">CH 06</span></div>
+          <div><div class="pad-title">Spotify</div><div class="pad-sub mono">BT Audio</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="Jellyfin">
+          <div class="pad-top"><span class="ico" data-icon="jellyfin"></span><span class="pad-num mono">CH 07</span></div>
+          <div><div class="pad-title">Jellyfin</div><div class="pad-sub mono">Open Media</div></div>
+        </div>
+        <div class="pad" data-focusable data-label="Steam Link">
+          <div class="pad-top"><span class="ico" data-icon="steam"></span><span class="pad-num mono">CH 08</span></div>
+          <div><div class="pad-title">Steam Link</div><div class="pad-sub mono">Low Latency</div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    ProjectorUI.init({ id: 4, total: 10, name: 'Braun Tactile' });
+  </script>
+</body>
+</html>

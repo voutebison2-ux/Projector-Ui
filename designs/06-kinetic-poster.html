@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>06 · Kinetic Swiss Poster — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #09090B;
+    --ink: #FAFAFA;
+    --muted: #7C7C85;
+    --acid: #C8FF00;
+    --line: rgba(250, 250, 250, 0.14);
+    --pui-accent: #C8FF00;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: 'Inter', -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .display { font-family: 'Syne', 'Inter', sans-serif; }
+
+  .poster {
+    width: 100%; height: 100%;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    padding: 3.2vh 3.4vw 3.6vh;
+    gap: 2.2vh;
+  }
+
+  /* Editorial Header */
+  .mast {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding-bottom: 2vh;
+    border-bottom: 2px solid var(--ink);
+  }
+  .mast-left {
+    display: flex; align-items: baseline; gap: 1.6vw;
+  }
+  .huge-clock {
+    font-size: clamp(56px, 7.2vw, 134px); font-weight: 800; line-height: 0.82;
+    letter-spacing: -0.05em; font-variant-numeric: tabular-nums;
+  }
+  .mast-date {
+    display: flex; flex-direction: column; gap: 0.3vh;
+    font-size: clamp(11px, 0.85vw, 14px); text-transform: uppercase; letter-spacing: 0.14em;
+    font-weight: 600;
+  }
+  .mast-date span.accent { color: var(--acid); }
+  .mast-actions {
+    display: flex; align-items: center; gap: 0.8vw;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 0.5vw;
+    padding: 1vh 1.2vw; border: 1.5px solid var(--line); border-radius: 4px;
+    font-size: clamp(11px, 0.82vw, 14px); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;
+    transition: all 0.18s ease;
+  }
+  .chip .ico { width: 1vw; height: 1vw; min-width: 14px; display: inline-flex; }
+  .chip .ico svg { width: 100%; height: 100%; }
+  .chip.is-focused {
+    background: var(--acid); border-color: var(--acid); color: #09090B;
+  }
+
+  /* Asymmetric Swiss Bento Grid */
+  .bento {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr 1fr;
+    grid-template-rows: 1.25fr 1fr;
+    gap: 1.1vw;
+    min-height: 0;
+  }
+  .cell {
+    position: relative;
+    border: 1.5px solid var(--line);
+    border-radius: 4px;
+    padding: 2.6vh 1.8vw;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: #0F0F12;
+    overflow: hidden;
+    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .cell-hero {
+    grid-row: span 2;
+    background: #111115;
+  }
+  .cell-wide {
+    grid-column: span 2;
+  }
+  .cell-top {
+    display: flex; align-items: flex-start; justify-content: space-between;
+  }
+  .cell-num {
+    font-size: clamp(11px, 0.8vw, 14px); font-weight: 700; letter-spacing: 0.12em;
+    color: var(--muted);
+  }
+  .cell .ico {
+    width: 2.2vw; height: 2.2vw; min-width: 26px; display: inline-flex;
+    color: var(--ink); transition: transform 0.2s ease;
+  }
+  .cell .ico svg { width: 100%; height: 100%; }
+  .cell-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700; line-height: 0.96; letter-spacing: -0.03em;
+    font-size: clamp(22px, 2.2vw, 40px);
+  }
+  .cell-hero .cell-title {
+    font-size: clamp(40px, 4.4vw, 82px);
+    line-height: 0.9;
+  }
+  .cell-sub {
+    font-size: clamp(11px, 0.82vw, 14px); color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.12em; font-weight: 600;
+    margin-top: 1vh;
+  }
+  .hero-badge {
+    display: inline-block; align-self: flex-start;
+    padding: 0.6vh 0.9vw; background: var(--acid); color: #09090B;
+    font-size: clamp(10px, 0.72vw, 12px); font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
+  }
+  .hero-stripe {
+    position: absolute; right: -12%; top: 18%; width: 70%; height: 18px;
+    background: var(--acid); opacity: 0.16; transform: rotate(-28deg); pointer-events: none;
+  }
+  .cell-hero .cta-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 2vh; border-top: 1.5px solid var(--line);
+    font-size: clamp(12px, 0.9vw, 15px); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  }
+
+  /* Bold Inverted Focus State */
+  .cell.is-focused {
+    background: var(--acid);
+    border-color: var(--acid);
+    color: #09090B;
+    transform: translate(-3px, -4px);
+    box-shadow: 7px 8px 0 rgba(250, 250, 250, 0.92);
+  }
+  .cell.is-focused .ico,
+  .cell.is-focused .cell-num,
+  .cell.is-focused .cell-sub { color: #09090B; }
+  .cell.is-focused .hero-badge { background: #09090B; color: var(--acid); }
+  .cell.is-focused .hero-stripe { background: #09090B; opacity: 0.08; }
+  .cell.is-focused .cta-row { border-top-color: rgba(9,9,11,0.3); }
+</style>
+</head>
+<body>
+  <main class="poster">
+    <header class="mast">
+      <div class="mast-left">
+        <div class="huge-clock display" data-clock>19:27</div>
+        <div class="mast-date">
+          <span class="accent">LIVE · 4K HDR10</span>
+          <span data-date data-date-format="long">Friday, January 1</span>
+        </div>
+      </div>
+      <div class="mast-actions">
+        <div class="chip" data-focusable data-label="Search" data-action="Opening Quick Search…"><span class="ico" data-icon="search"></span><span>Find</span></div>
+        <div class="chip" data-focusable data-label="Focus" data-action="Auto-focus locked"><span class="ico" data-icon="focus"></span><span>Focus</span></div>
+        <div class="chip" data-focusable data-label="Settings" data-action="Opening System Preferences…"><span class="ico" data-icon="settings"></span><span>OS</span></div>
+      </div>
+    </header>
+
+    <section class="bento">
+      <!-- Tall Hero Block -->
+      <article class="cell cell-hero" data-focusable data-focus-default data-label="Resume Feature" data-action="Launching Netflix · Resume Feature">
+        <div class="hero-stripe"></div>
+        <div class="hero-badge">Now Playing / 00</div>
+        <div>
+          <div class="cell-title" id="posterHeroTitle">CINEMA<br/>MODE<br/>ACTIVE</div>
+          <div class="cell-sub" id="posterHeroSub">Press Enter to launch · D-Pad to scan grid</div>
+        </div>
+        <div class="cta-row">
+          <span>Enter → Launch</span>
+          <span class="ico" data-icon="play"></span>
+        </div>
+      </article>
+
+      <!-- Row 1 Right -->
+      <div class="cell" data-focusable data-label="Netflix" data-hero="NETFLIX<br/>4K<br/>ORIGINALS" data-sub="Dolby Vision · Resume Ep. 04">
+        <div class="cell-top"><span class="cell-num">01</span><span class="ico" data-icon="netflix"></span></div>
+        <div><div class="cell-title">Netflix</div><div class="cell-sub">Series · Film</div></div>
+      </div>
+      <div class="cell" data-focusable data-label="YouTube" data-hero="YOUTUBE<br/>ULTRA<br/>60FPS" data-sub="12 new uploads · Ambient loops">
+        <div class="cell-top"><span class="cell-num">02</span><span class="ico" data-icon="youtube"></span></div>
+        <div><div class="cell-title">YouTube</div><div class="cell-sub">Video · Live</div></div>
+      </div>
+      <div class="cell" data-focusable data-label="Plex" data-hero="PLEX<br/>LOCAL<br/>ARCHIVE" data-sub="148 lossless films ready on LAN">
+        <div class="cell-top"><span class="cell-num">03</span><span class="ico" data-icon="plex"></span></div>
+        <div><div class="cell-title">Plex</div><div class="cell-sub">NAS Server</div></div>
+      </div>
+
+      <!-- Row 2 Right -->
+      <div class="cell cell-wide" data-focusable data-label="HDMI 1 Console" data-action="Switched to HDMI 1 · 120Hz" data-hero="HDMI 01<br/>GAME<br/>READY" data-sub="4K 120Hz · ALLM Ultra-Low Latency">
+        <div class="cell-top"><span class="cell-num">04 · INPUT</span><span class="ico" data-icon="gamepad"></span></div>
+        <div><div class="cell-title">HDMI 1 · Console</div><div class="cell-sub">4K 120Hz · Direct Signal</div></div>
+      </div>
+      <div class="cell" data-focusable data-label="Spotify" data-hero="SPOTIFY<br/>AUDIO<br/>LOUNGE" data-sub="Bluetooth Stereo · Bass Boost">
+        <div class="cell-top"><span class="cell-num">05</span><span class="ico" data-icon="spotify"></span></div>
+        <div><div class="cell-title">Spotify</div><div class="cell-sub">Music</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    const heroTitle = document.getElementById('posterHeroTitle');
+    const heroSub = document.getElementById('posterHeroSub');
+    document.addEventListener('projector:focus', (e) => {
+      const el = e.detail.el;
+      if (el.dataset.hero) heroTitle.innerHTML = el.dataset.hero;
+      if (el.dataset.sub) heroSub.textContent = el.dataset.sub;
+    });
+    ProjectorUI.init({ id: 6, total: 10, name: 'Kinetic Swiss Poster' });
+  </script>
+</body>
+</html>
