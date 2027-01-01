@@ -42,6 +42,7 @@ import com.projector.launcher.R
 import com.projector.launcher.core.AppCategory
 import com.projector.launcher.core.AppEntry
 import com.projector.launcher.core.AppThemeMode
+import com.projector.launcher.core.AppVisual
 import com.projector.launcher.core.BtDeviceItem
 import com.projector.launcher.core.DisplayPrefs
 import com.projector.launcher.core.LauncherState
@@ -69,9 +70,11 @@ import com.projector.launcher.core.lock.ProximityState
 import com.projector.launcher.core.lock.UnlockMode
 import com.projector.launcher.core.media.LockMediaState
 import com.projector.launcher.core.perf.DebugLimitsConfig
+import com.projector.launcher.core.perf.DynamicFpsGovernor
 import com.projector.launcher.core.perf.GlassBendPreset
 import com.projector.launcher.core.perf.GlassPipelineOverride
 import com.projector.launcher.core.perf.PerfSnapshot
+import com.projector.launcher.core.perf.PreRenderProgress
 import com.projector.launcher.core.perf.RealtimePerfMonitor
 import com.projector.launcher.core.sleep.SleepTimerState
 import com.projector.launcher.core.update.ReleaseInfo
@@ -153,7 +156,11 @@ class MainActivity : Activity() {
     private lateinit var glassLockMedia: LiquidGlassView
     private lateinit var glassLockActions: LiquidGlassView
     private lateinit var unlockContentContainer: View
+    private lateinit var glassPinDisplay: LiquidGlassView
+    private lateinit var glassSwitchChallenge: LiquidGlassView
+    private lateinit var pinGlassViews: List<LiquidGlassView>
     private lateinit var glassEditorDock: LiquidGlassView
+    private lateinit var allShowsOverlay: View
 
     // Settings 2-pane UI
     private lateinit var setCats: Map<SettingsCategory, TextView>
@@ -207,6 +214,7 @@ class MainActivity : Activity() {
     private lateinit var appsAdapter: AppGridAdapter
     private lateinit var mostUsedAdapter: AppGridAdapter
     private lateinit var showsAdapter: ShowRailAdapter
+    private lateinit var allShowsAdapter: ShowRailAdapter
     private lateinit var wallpaperAdapter: WallpaperAdapter
 
     private val posterBitmaps = mutableMapOf<String, Bitmap>()
@@ -238,7 +246,10 @@ class MainActivity : Activity() {
     private var homeScrollParallaxY = 0f
     private var homeHoverParallaxX = 0f
     private var homeHoverParallaxY = 0f
+    private var lastDynamicInteractionMs = SystemClock.uptimeMillis()
     private val homeDriftStartMs = SystemClock.uptimeMillis()
+    private var latestPreRender: PreRenderProgress = PreRenderProgress()
+    private var latestSceneCached = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -287,6 +298,14 @@ class MainActivity : Activity() {
         uiScope.launch { engine.lockMedia.state.collectLatest { renderLockMedia(it) } }
         uiScope.launch { engine.debugLimits.collectLatest { applyDebugLimits(it) } }
         uiScope.launch { engine.displayPrefs.collectLatest { applyDisplayPrefs(it) } }
+        uiScope.launch {
+            engine.preRenderCache.progress.collectLatest {
+                latestPreRender = it
+                if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK) || isSettingsShowing(SettingsCategory.DEBUG_LIMITS)) {
+                    renderSettingsCategory()
+                }
+            }
+        }
         uiScope.launch { perfMonitor.snapshot.collectLatest { renderPerf(it) } }
         uiScope.launch { engine.networkBt.wifiSummary.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
         uiScope.launch { engine.networkBt.wifiNetworks.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
@@ -317,12 +336,15 @@ class MainActivity : Activity() {
         appsFilterRow = findViewById(R.id.appsFilterRow)
 
         // Slightly enlarged 3D depth backdrop behind Home & Liquid Glass.
+        // Hardware layer lets ALL LiquidGlassViews share a single cached GPU texture (huge FPS win!).
+        homeBackdropLayer.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         depthHomeBackdrop.depthEffectEnabled = true
         depthHomeBackdrop.parallaxEnabled = true
         depthHomeBackdrop.baseOverscanScale = 1.10f
         depthHomeBackdrop.maxShiftPx = 34f
 
         paneHomeScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            lastDynamicInteractionMs = SystemClock.uptimeMillis()
             homeScrollParallaxY = -(scrollY / 500f).coerceIn(0f, 0.65f)
             applyHomeBackdropParallax(0f, 0f)
         }
@@ -331,6 +353,7 @@ class MainActivity : Activity() {
                 engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
                 v.width > 0 && v.height > 0
             ) {
+                lastDynamicInteractionMs = SystemClock.uptimeMillis()
                 homeHoverParallaxX = (((event.x / v.width) - 0.5f) * 0.7f).coerceIn(-0.45f, 0.45f)
                 homeHoverParallaxY = (((event.y / v.height) - 0.5f) * 0.5f).coerceIn(-0.35f, 0.35f)
                 applyHomeBackdropParallax(0f, 0f)
@@ -355,7 +378,17 @@ class MainActivity : Activity() {
         glassLockMedia = findViewById(R.id.glassLockMedia)
         glassLockActions = findViewById(R.id.glassLockActions)
         unlockContentContainer = findViewById(R.id.unlockContentContainer)
+        glassPinDisplay = findViewById(R.id.glassPinDisplay)
+        glassSwitchChallenge = findViewById(R.id.glassSwitchChallenge)
         glassEditorDock = findViewById(R.id.glassEditorDock)
+        allShowsOverlay = findViewById(R.id.allShowsOverlay)
+        pinGlassViews = listOf(
+            findViewById(R.id.key0), findViewById(R.id.key1), findViewById(R.id.key2),
+            findViewById(R.id.key3), findViewById(R.id.key4), findViewById(R.id.key5),
+            findViewById(R.id.key6), findViewById(R.id.key7), findViewById(R.id.key8),
+            findViewById(R.id.key9), findViewById(R.id.keyBack), findViewById(R.id.keyDel),
+            glassPinDisplay, glassSwitchChallenge
+        )
 
         txtSettingsTitle = findViewById(R.id.txtSettingsTitle)
         txtSettingsSubtitle = findViewById(R.id.txtSettingsSubtitle)
@@ -435,8 +468,13 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun configureLiveGlass(glass: LiquidGlassView, backdrop: View, pressScale: Float = 1.03f) {
-        glass.enableDynamicBackground = true
+    private fun configureLiveGlass(
+        glass: LiquidGlassView,
+        backdrop: View,
+        pressScale: Float = 1.03f,
+        dynamic: Boolean = false
+    ) {
+        glass.enableDynamicBackground = dynamic
         glass.backdropSource = backdrop
         glass.material = GlassMaterial.REGULAR
         glass.enableSensorHighlight = true
@@ -660,17 +698,35 @@ class MainActivity : Activity() {
     }
 
     private fun setupLiquidGlass() {
-        configureLiveGlass(glassNavRail, homeBackdropLayer, pressScale = 1.02f)
-        configureLiveGlass(glassSettingsSidebar, homeBackdropLayer, pressScale = 1.01f)
-        configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f)
+        configureLiveGlass(glassNavRail, homeBackdropLayer, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassSettingsSidebar, homeBackdropLayer, pressScale = 1.01f, dynamic = false)
+        configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f, dynamic = false)
         glassSettingsDetail.enablePressEffect = false
 
-        configureLiveGlass(glassLockPerf, lockWallpaperHost, pressScale = 1.02f)
-        configureLiveGlass(glassProximityBadge, lockWallpaperHost, pressScale = 1.02f)
-        configureLiveGlass(glassLockMedia, lockWallpaperHost, pressScale = 1.02f)
-        configureLiveGlass(glassLockActions, lockWallpaperHost, pressScale = 1.02f)
-        configureLiveGlass(glassEditorDock, lockWallpaperHost, pressScale = 1.0f)
+        configureLiveGlass(glassLockPerf, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassProximityBadge, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassLockMedia, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassLockActions, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassEditorDock, lockWallpaperHost, pressScale = 1.0f, dynamic = false)
         glassEditorDock.enablePressEffect = false
+
+        // Individual circular Liquid Glass PIN keys + pill readout capture live wallpaper once per lock screen open!
+        val d = resources.displayMetrics.density
+        for (gv in pinGlassViews) {
+            gv.enableDynamicBackground = false
+            gv.backdropSource = imgPinBackdrop
+            gv.material = GlassMaterial.REGULAR
+            gv.enableAdaptiveTint = false
+            gv.enableSensorHighlight = true
+            gv.enablePressEffect = true
+            gv.pressScale = if (gv === glassPinDisplay) 1.0f else 1.12f
+            gv.refractionHeight = 22f * d
+            gv.bevelWidth = 14f * d
+            gv.dispersionStrength = 0.22f
+            gv.downsampleScale = 2
+            gv.collectFrameStats = false
+            gv.setGlassTint(Color.rgb(12, 18, 30), 0.28f)
+        }
     }
 
     private fun glassTierLabel(): String {
@@ -730,10 +786,21 @@ class MainActivity : Activity() {
 
     override fun onUserInteraction() {
         super.onUserInteraction()
+        lastDynamicInteractionMs = SystemClock.uptimeMillis()
         engine.notifyUserInteraction()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            lastDynamicInteractionMs = SystemClock.uptimeMillis()
+        }
+        if (allShowsOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                hideAllShowsOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (wallpaperOverlay.visibility == View.VISIBLE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 hideLockEditor()
@@ -852,9 +919,8 @@ class MainActivity : Activity() {
     }
 
     private fun setupRecyclerViews() {
-        showsAdapter = ShowRailAdapter(
-            items = ShowCatalog.items,
-            bindCard = { item, cardView, titleView, metaView ->
+        val showCardBinder: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit =
+            { item, cardView, titleView, metaView ->
                 cardView.tag = item.id
                 cardView.accentColor = item.accent
                 val cachedPoster = engine.seriesArtwork.getCachedPoster(item.query)
@@ -869,7 +935,6 @@ class MainActivity : Activity() {
                     metaView.text = listOfNotNull(cachedInfo.year, cachedInfo.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
                 }
 
-                // Live on-demand TVMaze artwork fetch (NO pre-download, NO depth pop-out on show cards).
                 uiScope.launch {
                     val info = engine.seriesArtwork.fetchInfo(item.query) ?: return@launch
                     if (isDestroyed || cardView.tag != item.id) return@launch
@@ -889,9 +954,16 @@ class MainActivity : Activity() {
                         loadSeriesBackdrop(item)
                     }
                 }
-            },
+            }
+
+        showsAdapter = ShowRailAdapter(
+            items = ShowCatalog.items,
+            showSeeAllCard = true,
+            totalCatalogCount = ShowCatalog.allItems.size,
+            bindCard = showCardBinder,
             onFocused = { item -> loadSeriesBackdrop(item) },
-            onClick = { item -> launchShow(item) }
+            onClick = { item -> launchShow(item) },
+            onSeeAllClick = { showAllShowsOverlay() }
         )
 
         findViewById<RecyclerView>(R.id.rvShows).apply {
@@ -899,9 +971,28 @@ class MainActivity : Activity() {
             adapter = showsAdapter
         }
 
+        allShowsAdapter = ShowRailAdapter(
+            items = ShowCatalog.allItems,
+            showSeeAllCard = false,
+            totalCatalogCount = ShowCatalog.allItems.size,
+            bindCard = showCardBinder,
+            onFocused = { item -> loadSeriesBackdrop(item) },
+            onClick = { item ->
+                hideAllShowsOverlay()
+                launchShow(item)
+            },
+            onSeeAllClick = {}
+        )
+
+        findViewById<RecyclerView>(R.id.rvAllShows).apply {
+            layoutManager = GridLayoutManager(this@MainActivity, 4)
+            adapter = allShowsAdapter
+        }
+        findViewById<View>(R.id.btnCloseAllShows).setOnClickListener { hideAllShowsOverlay() }
+
         mostUsedAdapter = AppGridAdapter(
             layoutRes = R.layout.item_home_app_card,
-            iconProvider = { pkg -> engine.launcher.getAppIcon(pkg) },
+            visualProvider = { pkg -> engine.launcher.getAppVisual(pkg) },
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
                     returningFromExternalApp = true
@@ -922,7 +1013,7 @@ class MainActivity : Activity() {
 
         appsAdapter = AppGridAdapter(
             layoutRes = R.layout.item_app_tile,
-            iconProvider = { pkg -> engine.launcher.getAppIcon(pkg) },
+            visualProvider = { pkg -> engine.launcher.getAppVisual(pkg) },
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
                     returningFromExternalApp = true
@@ -1080,6 +1171,21 @@ class MainActivity : Activity() {
                         engine.updateDisplayPrefs { p ->
                             val modes = SeriesBackdropMode.entries
                             p.copy(seriesBackdropMode = modes[(modes.indexOf(p.seriesBackdropMode) + 1) % modes.size])
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Pre-Render & Cache All",
+                        latestPreRender.statusLabel,
+                        if (latestPreRender.running) "${latestPreRender.completed}/${latestPreRender.total}" else "Run"
+                    ) {
+                        if (!latestPreRender.running) {
+                            uiScope.launch {
+                                showToast("Pre-rendering wallpapers & shows…")
+                                engine.preRenderEverything()
+                                showToast("Pre-render complete!")
+                            }
                         }
                     }
                 )
@@ -1379,6 +1485,42 @@ class MainActivity : Activity() {
                             val opts = DebugLimitsConfig.CPU_OPTIONS
                             cfg.copy(cpuCapPercent = opts[(opts.indexOf(cfg.cpuCapPercent) + 1) % opts.size])
                         }
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Dynamic FPS Governor",
+                        "Saves GPU/CPU when idle (60Hz active → 24Hz → 12Hz idle)",
+                        if (limits.dynamicFpsEnabled) "On" else "Off"
+                    ) {
+                        engine.updateDebugLimits { cfg -> cfg.copy(dynamicFpsEnabled = !cfg.dynamicFpsEnabled) }
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Pre-Render & Cache All",
+                        latestPreRender.statusLabel,
+                        if (latestPreRender.running) "${latestPreRender.completed}/${latestPreRender.total}" else "Pre-Render"
+                    ) {
+                        if (!latestPreRender.running) {
+                            uiScope.launch {
+                                showToast("Pre-rendering depth & detached scenes…")
+                                engine.preRenderEverything()
+                                showToast("Pre-render cache ready!")
+                            }
+                        }
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Clear Pre-Render Cache",
+                        "Free cached wallpaper depth maps & detached show layers (${latestPreRender.cacheSizeKb} KB)",
+                        "Clear"
+                    ) {
+                        engine.clearPreRenderCache()
+                        showToast("Pre-render cache cleared")
                         renderSettingsCategory()
                     }
                 )
@@ -1791,6 +1933,9 @@ class MainActivity : Activity() {
 
             val cached = seriesDetachedLayers[item.query]
                 ?.takeIf { !it.inpaintedBackground.isRecycled && !it.foregroundCutout.isRecycled }
+                ?: engine.preRenderCache.getSeriesDetachedCache(item.query)?.also { disk ->
+                    seriesDetachedLayers[item.query] = disk
+                }
             if (cached != null) {
                 depthHomeBackdrop.setLayers(cached.inpaintedBackground, cached.foregroundCutout)
             } else {
@@ -1847,16 +1992,52 @@ class MainActivity : Activity() {
         depthHomeBackdrop.setParallaxInput(x, y)
     }
 
+    private fun showAllShowsOverlay() {
+        allShowsOverlay.alpha = 0f
+        allShowsOverlay.scaleX = 0.94f
+        allShowsOverlay.scaleY = 0.94f
+        allShowsOverlay.visibility = View.VISIBLE
+        allShowsOverlay.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(260)
+            .withEndAction { findViewById<View>(R.id.btnCloseAllShows).requestFocus() }
+            .start()
+    }
+
+    private fun hideAllShowsOverlay() {
+        allShowsOverlay.animate()
+            .alpha(0f)
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(200)
+            .withEndAction {
+                allShowsOverlay.visibility = View.GONE
+                navTabs[currentTab]?.requestFocus()
+            }
+            .start()
+    }
+
     private fun startHomeBackdropDrift() {
         if (homeBackdropDriftJob?.isActive == true) return
         homeBackdropDriftJob = uiScope.launch {
             while (isActive) {
-                val t = (SystemClock.uptimeMillis() - homeDriftStartMs) * 0.001f
-                val driftX = sin(t * 0.42f) * 0.28f
-                val driftY = cos(t * 0.31f) * 0.16f
+                val now = SystemClock.uptimeMillis()
+                val limits = engine.debugLimits.value
+                val intervalMs = DynamicFpsGovernor.computeFrameIntervalMs(
+                    nowMs = now,
+                    lastInteractionMs = lastDynamicInteractionMs,
+                    dynamicEnabled = limits.dynamicFpsEnabled,
+                    maxFpsCap = limits.fpsCap
+                )
+                depthHomeBackdrop.minFrameIntervalMs = intervalMs
+                val t = (now - homeDriftStartMs) * 0.001f
+                val driftX = sin(t * 0.42f) * 0.24f
+                val driftY = cos(t * 0.31f) * 0.14f
                 applyHomeBackdropParallax(driftX, driftY)
-                glassNavRail.invalidate()
-                delay(maxOf(33L, engine.debugLimits.value.frameMinIntervalMs()))
+                // Do NOT force-invalidate LiquidGlassViews every frame while idle — that caused the 7fps storm!
+                delay(intervalMs.coerceAtLeast(33L))
             }
         }
     }
@@ -1960,11 +2141,24 @@ class MainActivity : Activity() {
         latestPerf = p
         val cpuStr = String.format(Locale.ROOT, "%.1f%%", p.cpuPercent)
         val frameStr = String.format(Locale.ROOT, "%.1fms", p.frameMs)
-        txtPerfHud.text = "LIVE ${p.glassTier} · ${p.fps}fps ($frameStr) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
+        val limits = engine.debugLimits.value
+        val hzTag = DynamicFpsGovernor.tierLabel(
+            SystemClock.uptimeMillis(),
+            lastDynamicInteractionMs,
+            limits.dynamicFpsEnabled,
+            limits.fpsCap
+        )
+        txtPerfHud.text = "LIVE ${p.glassTier} · ${p.fps}fps ($hzTag) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
 
         val activeOpt = engine.wallpapers.getActiveOption()
-        val modeTag = if (activeOpt.mediaType != WallpaperMediaType.STATIC_IMAGE) "LIVE ANIM" else "LIVE"
-        val depthPart = if (latestDepthMs > 0L || latestMatteMs > 0L) {
+        val modeTag = when {
+            activeOpt.mediaType != WallpaperMediaType.STATIC_IMAGE -> "LIVE ANIM"
+            latestSceneCached -> "CACHED"
+            else -> "LIVE"
+        }
+        val depthPart = if (latestSceneCached) {
+            " · Disk Hit"
+        } else if (latestDepthMs > 0L || latestMatteMs > 0L) {
             " · Depth ${latestDepthMs}ms · Matte ${latestMatteMs}ms"
         } else ""
         txtLockPerf.text = "$modeTag ${p.glassTier} · ${p.fps}fps ($frameStr) · CPU $cpuStr$depthPart"
@@ -2270,6 +2464,7 @@ class MainActivity : Activity() {
 
         latestDepthMs = scene.metrics.depthMs
         latestMatteMs = scene.metrics.matteMs
+        latestSceneCached = scene.metrics.isCached
         renderPerf(latestPerf)
 
         // Feed LIVE unblurred wallpaper to screen 2 — real-time LiquidGlassView refracts it directly!
@@ -2377,11 +2572,14 @@ class MainActivity : Activity() {
                     ScreenTransitionAnimator.animateClockToUnlock(
                         lockClockOverlay, adaptiveClockView, lockPinOverlay, unlockContentContainer, imgPinBackdrop
                     ) {
+                        pinGlassViews.forEach { it.invalidate() }
                         if (isDots) patternDotsView.requestFocus() else findViewById<View>(R.id.key1).requestFocus()
                     }
                 } else if (prev == LockStage.PIN_PAD && lockState.enteredPin.isEmpty()) {
+                    pinGlassViews.forEach { it.invalidate() }
                     if (isDots) patternDotsView.requestFocus() else findViewById<View>(R.id.key1).requestFocus()
                 }
+                pinGlassViews.forEach { it.invalidate() }
             }
 
             LockStage.UNLOCKED -> {
@@ -2506,22 +2704,52 @@ class MainActivity : Activity() {
 
     private class ShowRailAdapter(
         private val items: List<ShowCardItem>,
+        private val showSeeAllCard: Boolean,
+        private val totalCatalogCount: Int,
         private val bindCard: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit,
         private val onFocused: (ShowCardItem) -> Unit,
-        private val onClick: (ShowCardItem) -> Unit
-    ) : RecyclerView.Adapter<ShowRailAdapter.ShowViewHolder>() {
+        private val onClick: (ShowCardItem) -> Unit,
+        private val onSeeAllClick: () -> Unit
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ShowViewHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_show_card, parent, false)
-            return ShowViewHolder(view)
+        override fun getItemViewType(position: Int): Int {
+            return if (showSeeAllCard && position == items.size) VIEW_TYPE_SEE_ALL else VIEW_TYPE_SHOW
         }
 
-        override fun onBindViewHolder(holder: ShowViewHolder, position: Int) {
-            holder.bind(items[position], bindCard, onFocused, onClick)
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            return if (viewType == VIEW_TYPE_SEE_ALL) {
+                SeeAllViewHolder(inflater.inflate(R.layout.item_show_see_all, parent, false))
+            } else {
+                ShowViewHolder(inflater.inflate(R.layout.item_show_card, parent, false))
+            }
         }
 
-        override fun getItemCount(): Int = items.size
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            if (holder is SeeAllViewHolder) {
+                holder.bind(totalCatalogCount, onSeeAllClick)
+            } else if (holder is ShowViewHolder) {
+                holder.bind(items[position], bindCard, onFocused, onClick)
+            }
+        }
+
+        override fun getItemCount(): Int = items.size + (if (showSeeAllCard) 1 else 0)
+
+        class SeeAllViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            private val cardSeeAll: View = itemView.findViewById(R.id.cardSeeAll)
+            private val txtCount: TextView = itemView.findViewById(R.id.txtSeeAllCount)
+
+            fun bind(totalCount: Int, onClick: () -> Unit) {
+                txtCount.text = "$totalCount shows"
+                cardSeeAll.setOnFocusChangeListener { v, focused ->
+                    FluidViewPhysics.springScale(v, if (focused) 1.09f else 1.0f, if (focused) 0.9f else 0f)
+                }
+                cardSeeAll.setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 0.9f)
+                    onClick()
+                }
+            }
+        }
 
         class ShowViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
             private val txtRank: OutlinedRankView = itemView.findViewById(R.id.txtRank)
@@ -2569,11 +2797,16 @@ class MainActivity : Activity() {
                 }
             }
         }
+
+        companion object {
+            private const val VIEW_TYPE_SHOW = 0
+            private const val VIEW_TYPE_SEE_ALL = 1
+        }
     }
 
     private class AppGridAdapter(
         private val layoutRes: Int,
-        private val iconProvider: (String) -> Drawable?,
+        private val visualProvider: (String) -> AppVisual,
         private val onClick: (AppEntry) -> Unit,
         private val onLongClick: (AppEntry) -> Unit
     ) : RecyclerView.Adapter<AppGridAdapter.AppViewHolder>() {
@@ -2591,12 +2824,14 @@ class MainActivity : Activity() {
         }
 
         override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
-            holder.bind(items[position], iconProvider, onClick, onLongClick)
+            holder.bind(items[position], visualProvider, onClick, onLongClick)
         }
 
         override fun getItemCount(): Int = items.size
 
         class AppViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            private val tintBg: View? = itemView.findViewById(R.id.appCardTintBg)
+            private val imgBanner: ImageView? = itemView.findViewById(R.id.imgAppBanner)
             private val imgIcon: ImageView = itemView.findViewById(R.id.imgAppIcon)
             private val txtLabel: TextView = itemView.findViewById(R.id.txtAppLabel)
             private val txtPinBadge: TextView? = itemView.findViewById(R.id.txtAppPinBadge)
@@ -2613,19 +2848,29 @@ class MainActivity : Activity() {
 
             fun bind(
                 entry: AppEntry,
-                iconProvider: (String) -> Drawable?,
+                visualProvider: (String) -> AppVisual,
                 onClick: (AppEntry) -> Unit,
                 onLongClick: (AppEntry) -> Unit
             ) {
                 txtLabel.text = entry.label
                 txtPinBadge?.visibility = if (entry.isPinned) View.VISIBLE else View.GONE
-                val icon = iconProvider(entry.packageName)
-                if (icon != null) {
-                    imgIcon.setImageDrawable(icon)
-                    imgIcon.visibility = View.VISIBLE
+                val visual = visualProvider(entry.packageName)
+                if (visual.isBanner && visual.drawable != null) {
+                    imgBanner?.setImageDrawable(visual.drawable)
+                    imgBanner?.visibility = View.VISIBLE
+                    imgIcon.visibility = View.GONE
+                    tintBg?.visibility = View.GONE
                 } else {
-                    imgIcon.setImageDrawable(null)
-                    imgIcon.visibility = View.INVISIBLE
+                    imgBanner?.visibility = View.GONE
+                    tintBg?.visibility = View.VISIBLE
+                    tintBg?.setBackgroundColor(visual.dominantColor)
+                    if (visual.drawable != null) {
+                        imgIcon.setImageDrawable(visual.drawable)
+                        imgIcon.visibility = View.VISIBLE
+                    } else {
+                        imgIcon.setImageDrawable(null)
+                        imgIcon.visibility = View.INVISIBLE
+                    }
                 }
                 itemView.setOnFocusChangeListener { v, focused ->
                     FluidViewPhysics.springScale(v, if (focused) 1.07f else 1.0f, if (focused) 0.8f else 0f)

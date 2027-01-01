@@ -120,6 +120,8 @@ class LauncherController(private val context: Context) {
 
     fun getAppIcon(packageName: String): Drawable? = appRepository.getAppIcon(packageName)
 
+    fun getAppVisual(packageName: String): AppVisual = appRepository.getAppVisual(packageName)
+
     fun setOverrideMirroringPackage(packageName: String?) {
         appRepository.setOverrideMirroringPackage(packageName)
         refresh()

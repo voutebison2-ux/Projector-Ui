@@ -12,6 +12,7 @@ import com.projector.launcher.core.glass.GlassStyleConfig
 import com.projector.launcher.core.glass.LiquidGlassBaker
 import com.projector.launcher.core.perf.IdleProcessingScheduler
 import com.projector.launcher.core.perf.PosterDepthPipeline
+import com.projector.launcher.core.perf.PreRenderCacheManager
 import com.projector.launcher.core.perf.ProcessingPriority
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,12 +23,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 data class DepthPerfMetrics(
     val depthMs: Long = 0L,
     val matteMs: Long = 0L,
     val glassMs: Long = 0L,
-    val isRealTime: Boolean = false
+    val isRealTime: Boolean = false,
+    val isCached: Boolean = false
 )
 
 data class SceneBackdropState(
@@ -51,6 +54,7 @@ class SceneBackdropManager(
     private val posterPipeline: PosterDepthPipeline,
     private val glassBaker: LiquidGlassBaker,
     private val scheduler: IdleProcessingScheduler,
+    private val preRenderCache: PreRenderCacheManager? = null,
     val glassConfig: GlassStyleConfig = GlassStyleConfig()
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -138,6 +142,25 @@ class SceneBackdropManager(
         activeRealTimeJob = scope.launch {
             val result = withContext(Dispatchers.Default) {
                 if (wallpaper.isRecycled) return@withContext null
+
+                // Check pre-rendered disk cache first for instant ~1-2ms wallpaper swaps!
+                val bucket = (depthThreshold * 100f).roundToInt()
+                val diskHit = preRenderCache?.getWallpaperCache(backgroundId, bucket)
+                if (diskHit != null) {
+                    return@withContext LiveSceneResult(
+                        depthMap = diskHit.depthMap,
+                        cutout = diskHit.foregroundCutout,
+                        glass = null,
+                        accent = diskHit.accentColor,
+                        metrics = DepthPerfMetrics(
+                            depthMs = 0L,
+                            matteMs = 0L,
+                            glassMs = 0L,
+                            isRealTime = false,
+                            isCached = true
+                        )
+                    )
+                }
 
                 // 1. Live geodesic depth estimation (NO cache lookup).
                 val t0 = SystemClock.elapsedRealtime()

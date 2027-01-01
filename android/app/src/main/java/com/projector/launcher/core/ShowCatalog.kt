@@ -84,6 +84,86 @@ object ShowCatalog {
         )
     )
 
+    val allItems: List<ShowCardItem> = items + listOf(
+        ShowCardItem(
+            id = "series_stranger_things",
+            rank = 6,
+            title = "Stranger Things",
+            query = "Stranger Things",
+            meta = "Sci-Fi · Mystery",
+            targetAppHints = listOf("netflix"),
+            colorTop = Color.rgb(86, 22, 28),
+            colorBottom = Color.rgb(12, 8, 14),
+            accent = Color.rgb(252, 165, 165)
+        ),
+        ShowCardItem(
+            id = "series_last_of_us",
+            rank = 7,
+            title = "The Last of Us",
+            query = "The Last of Us",
+            meta = "Drama · Thriller",
+            targetAppHints = listOf("max", "hbo", "prime"),
+            colorTop = Color.rgb(52, 62, 42),
+            colorBottom = Color.rgb(12, 16, 12),
+            accent = Color.rgb(190, 242, 100)
+        ),
+        ShowCardItem(
+            id = "series_severance",
+            rank = 8,
+            title = "Severance",
+            query = "Severance",
+            meta = "Thriller · Sci-Fi",
+            targetAppHints = listOf("apple", "tv"),
+            colorTop = Color.rgb(24, 58, 72),
+            colorBottom = Color.rgb(8, 16, 22),
+            accent = Color.rgb(103, 232, 249)
+        ),
+        ShowCardItem(
+            id = "series_peaky_blinders",
+            rank = 9,
+            title = "Peaky Blinders",
+            query = "Peaky Blinders",
+            meta = "Crime · Drama",
+            targetAppHints = listOf("netflix"),
+            colorTop = Color.rgb(46, 38, 32),
+            colorBottom = Color.rgb(14, 12, 12),
+            accent = Color.rgb(253, 224, 71)
+        ),
+        ShowCardItem(
+            id = "series_chernobyl",
+            rank = 10,
+            title = "Chernobyl",
+            query = "Chernobyl",
+            meta = "History · Drama",
+            targetAppHints = listOf("max", "hbo"),
+            colorTop = Color.rgb(42, 54, 48),
+            colorBottom = Color.rgb(10, 14, 14),
+            accent = Color.rgb(134, 239, 172)
+        ),
+        ShowCardItem(
+            id = "series_dark",
+            rank = 11,
+            title = "Dark",
+            query = "Dark",
+            meta = "Sci-Fi · Thriller",
+            targetAppHints = listOf("netflix"),
+            colorTop = Color.rgb(62, 52, 22),
+            colorBottom = Color.rgb(10, 10, 12),
+            accent = Color.rgb(250, 204, 21)
+        ),
+        ShowCardItem(
+            id = "series_bcs",
+            rank = 12,
+            title = "Better Call Saul",
+            query = "Better Call Saul",
+            meta = "Crime · Drama",
+            targetAppHints = listOf("netflix"),
+            colorTop = Color.rgb(84, 46, 24),
+            colorBottom = Color.rgb(16, 12, 10),
+            accent = Color.rgb(251, 191, 36)
+        )
+    )
+
     fun createPlaceholderBitmap(item: ShowCardItem, width: Int = 240, height: Int = 360): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)

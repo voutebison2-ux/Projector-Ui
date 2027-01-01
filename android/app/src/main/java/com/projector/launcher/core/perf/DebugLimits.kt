@@ -25,6 +25,7 @@ data class DebugLimitsConfig(
     val ramLimitMb: Int = 0,
     val cpuCapPercent: Int = 100,
     val fpsCap: Int = 60,
+    val dynamicFpsEnabled: Boolean = true,
     val glassBend: GlassBendPreset = GlassBendPreset.STRONG,
     val glassPipeline: GlassPipelineOverride = GlassPipelineOverride.AUTO
 ) {
@@ -51,7 +52,7 @@ data class DebugLimitsConfig(
     }
 
     fun glassDownsampleScale(): Int = when {
-        cpuCapPercent >= 100 -> 1
+        cpuCapPercent >= 100 -> 2
         cpuCapPercent >= 75 -> 2
         cpuCapPercent >= 50 -> 3
         else -> 4
@@ -78,6 +79,7 @@ data class DebugLimitsConfig(
             ramLimitMb = 128,
             cpuCapPercent = 50,
             fpsCap = 30,
+            dynamicFpsEnabled = true,
             glassBend = GlassBendPreset.STRONG,
             glassPipeline = GlassPipelineOverride.NEON_30
         )
@@ -92,12 +94,14 @@ class DebugLimitsStore(context: Context) {
         val ram = prefs.getInt(KEY_RAM_LIMIT, 0)
         val cpu = prefs.getInt(KEY_CPU_CAP, 100)
         val fps = prefs.getInt(KEY_FPS_CAP, 60)
+        val dynFps = prefs.getBoolean(KEY_DYNAMIC_FPS, true)
         val bend = enumOrDefault(prefs.getString(KEY_GLASS_BEND, null), GlassBendPreset.STRONG)
         val pipeline = enumOrDefault(prefs.getString(KEY_GLASS_PIPELINE, null), GlassPipelineOverride.AUTO)
         return DebugLimitsConfig(
             ramLimitMb = if (ram in DebugLimitsConfig.RAM_OPTIONS) ram else 0,
             cpuCapPercent = if (cpu in DebugLimitsConfig.CPU_OPTIONS) cpu else 100,
             fpsCap = if (fps in DebugLimitsConfig.FPS_OPTIONS) fps else 60,
+            dynamicFpsEnabled = dynFps,
             glassBend = bend,
             glassPipeline = pipeline
         )
@@ -108,6 +112,7 @@ class DebugLimitsStore(context: Context) {
             .putInt(KEY_RAM_LIMIT, config.ramLimitMb)
             .putInt(KEY_CPU_CAP, config.cpuCapPercent)
             .putInt(KEY_FPS_CAP, config.fpsCap)
+            .putBoolean(KEY_DYNAMIC_FPS, config.dynamicFpsEnabled)
             .putString(KEY_GLASS_BEND, config.glassBend.name)
             .putString(KEY_GLASS_PIPELINE, config.glassPipeline.name)
             .apply()
@@ -127,6 +132,7 @@ class DebugLimitsStore(context: Context) {
         private const val KEY_RAM_LIMIT = "ram_limit_mb"
         private const val KEY_CPU_CAP = "cpu_cap_percent"
         private const val KEY_FPS_CAP = "fps_cap"
+        private const val KEY_DYNAMIC_FPS = "dynamic_fps_enabled"
         private const val KEY_GLASS_BEND = "glass_bend_preset"
         private const val KEY_GLASS_PIPELINE = "glass_pipeline_override"
     }

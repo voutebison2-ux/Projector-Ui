@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Projector color</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#f4f6fa;font:17px/1.45 system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#reference{display:none;flex:1;background:#fff;min-height:45%}
+#panel{padding:22px;display:flex;flex-direction:column;gap:16px;flex:1}
+.white #reference{display:block}.white #panel{flex:none}
+h1{font-size:23px;margin:0;letter-spacing:-.01em}
+p{margin:0;color:#b8c0d0}
+#message{color:#8ee1c6;min-height:1.45em}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:auto}
+button,.photo{appearance:none;border:0;border-radius:14px;background:#232936;color:#fff;font:600 16px/1.25 system-ui,sans-serif;min-height:60px;padding:10px;text-align:center;display:flex;align-items:center;justify-content:center}
+button:active,.photo:active{background:#39435a}
+button:focus-visible,.photo:focus-within{outline:3px solid #8ee1c6}
+.main{background:#8ee1c6;color:#08110e}.wide{grid-column:1/-1}
+#photos{display:none;flex-direction:column;gap:10px}
+.photo input{position:absolute;opacity:0;width:1px;height:1px}
+.photo.done{background:#1d4b3e}
+</style>
+</head>
+<body>
+<div id="reference"></div>
+<main id="panel">
+  <h1 id="title">Connecting…</h1>
+  <p id="help"></p>
+  <div id="photos">
+    <label class="photo" id="l-black"><span>1. Photograph the dark screen</span><input type="file" accept="image/*" capture="environment" id="black"></label>
+    <label class="photo" id="l-white"><span>2. Photograph the white screen</span><input type="file" accept="image/*" capture="environment" id="white"></label>
+  </div>
+  <p id="message" role="status"></p>
+  <div id="pad"></div>
+</main>
+<script>
+"use strict";
+const base = "/" + location.pathname.split("/")[1];
+const $ = id => document.getElementById(id);
+const photos = {};
+let shown = "", message = "";
+
+// Each step: title, help, and buttons as [label, action, class].
+const NEXT = ["Next", "OK", "main wide"], BACK = ["Back", "BACK", "wide"];
+const STEPS = {
+  INTRO: ["Phone connected", "Turn off Night Shift, True Tone, Eye Comfort or any blue-light filter, and set the phone's brightness to about 70%. Then start.", [["Start", "OK", "main wide"]]],
+  ROOM: ["Measure the room", "Stand where you watch from. Fill the camera view with the projected picture, and take both photos from the same spot.", [["◀ Darker", "LEFT", ""], ["Use this", "OK", "main"], ["Brighter ▶", "RIGHT", ""], BACK]],
+  WHITE: ["Match this white", "Hold the phone next to the projected white. Adjust until both look the same color. Ignore brightness.", [["Less green", "UP", "wide"], ["◀ Cooler", "LEFT", ""], ["Next", "OK", "main"], ["Warmer ▶", "RIGHT", ""], ["More green", "DOWN", "wide"], BACK]],
+  BLACK: ["Shadow detail", "On the projector, raise shadows until bar 2 is only just visible. Bar 1 should stay hidden.", [["◀ Darker", "LEFT", ""], ["Next", "OK", "main"], ["Lighter ▶", "RIGHT", ""], BACK]],
+  PEAK: ["Bright detail", "If some bars are missing, lower white until you can count all five. If you see all five, continue.", [["◀ Lower", "LEFT", ""], ["Next", "OK", "main"], ["Higher ▶", "RIGHT", ""], BACK]],
+  COLOR: ["Which looks better?", "Pick the side you prefer. Skin should still look natural.", [["◀ Left", "LEFT", ""], ["Choose", "OK", "main"], ["Right ▶", "RIGHT", ""], BACK]],
+  REVIEW: ["Your calibrated picture", "Compare before and after on the projector.", [["Before / after", "RIGHT", "wide"], ["Save", "OK", "main wide"], BACK]]
+};
+
+async function call(path, method = "POST") {
+  try {
+    const r = await fetch(base + "/" + path, {method});
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+  } catch (e) {
+    $("message").textContent = "Lost the projector. Check that calibration is still open.";
+  }
+}
+
+function render(s) {
+  if (!s.step) return;
+  if (s.done) {
+    document.body.className = ""; shown = "done";
+    $("title").textContent = "Finished";
+    $("help").textContent = "You can close this page.";
+    $("photos").style.display = "none"; $("pad").replaceChildren(); $("message").textContent = "";
+    return;
+  }
+  if (shown !== s.step) {
+    shown = s.step; message = "";
+    const [title, help, buttons] = STEPS[s.step];
+    $("title").textContent = title; $("help").textContent = help;
+    document.body.className = s.step === "WHITE" ? "white" : "";
+    $("photos").style.display = s.step === "ROOM" ? "flex" : "none";
+    $("pad").replaceChildren(...buttons.map(([label, action, cls]) => {
+      const b = document.createElement("button");
+      b.textContent = label; b.className = cls; b.onclick = () => call("act/" + action);
+      return b;
+    }));
+  }
+  let text = message;
+  if (s.step === "ROOM") {
+    if (s.photoError) text = "Those photos don't fit together. Take both again from the same spot, without flash.";
+    else if (s.measured !== null) text = "Measured: room light is " + (s.measured * 100).toFixed(1) + "% of projector white.";
+    else if (!text) text = "No photos? Choose the room by hand: " + s.preset + ".";
+  } else if (s.step === "COLOR") text = "Round " + s.round + " of " + s.rounds + " · " + (s.pickedRight ? "right" : "left") + " selected";
+  else if (s.step === "REVIEW") text = s.before ? "Showing: before" : "Showing: after";
+  $("message").textContent = text;
+}
+
+// Reads shutter time, aperture and ISO from a JPEG's Exif block.
+function readExposure(buffer) {
+  const v = new DataView(buffer);
+  if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;
+  for (let p = 2; p + 10 < v.byteLength;) {
+    const marker = v.getUint16(p), size = v.getUint16(p + 2);
+    if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA || size < 2) return null;
+    if (marker === 0xFFE1 && v.getUint32(p + 4) === 0x45786966) {
+      const t = p + 10, le = v.getUint16(t) === 0x4949;
+      const u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
+      const entries = dir => {
+        const out = {};
+        for (let i = 0, n = u16(dir); i < n; i++) {
+          const e = dir + 2 + i * 12, type = u16(e + 2);
+          out[u16(e)] = type === 3 ? u16(e + 8) : type === 5 ? u32(u32(e + 8)) / u32(u32(e + 8) + 4) : u32(e + 8);
+        }
+        return out;
+      };
+      const sub = entries(u32(4))[0x8769];
+      if (!sub) return null;
+      const x = entries(sub), time = x[0x829A], f = x[0x829D], iso = x[0x8827];
+      return time > 0 && f > 0 && iso > 0 ? time * iso / (f * f) : null;
+    }
+    p += 2 + size;
+  }
+  return null;
+}
+
+// Scene brightness = linear pixel brightness / exposure. Only the middle of the photo counts.
+async function measure(file) {
+  let exposure = null;
+  try { exposure = readExposure(await file.slice(0, 262144).arrayBuffer()); } catch (e) { /* malformed Exif */ }
+  if (!exposure) throw new Error("This photo has no exposure data. Choose the room by hand below.");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const c = document.createElement("canvas"); c.width = c.height = 32;
+    const g = c.getContext("2d"), w = img.naturalWidth, h = img.naturalHeight;
+    g.drawImage(img, w * .35, h * .35, w * .3, h * .3, 0, 0, 32, 32);
+    const d = g.getImageData(0, 0, 32, 32).data, lin = x => (x /= 255) <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += .2126 * lin(d[i]) + .7152 * lin(d[i + 1]) + .0722 * lin(d[i + 2]);
+    return sum / 1024 / exposure;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+for (const name of ["black", "white"]) {
+  const input = $(name);
+  input.onclick = () => { input.value = ""; call("pattern/" + name.toUpperCase()); };
+  input.onchange = async () => {
+    if (!input.files[0]) return;
+    message = "Measuring…"; $("message").textContent = message;
+    try {
+      photos[name] = await measure(input.files[0]);
+      $("l-" + name).classList.add("done");
+      message = name === "black" ? "Got it. Now the white screen." : "Got it. Now the dark screen.";
+      if (photos.black !== undefined && photos.white !== undefined) {
+        message = "";
+        await call("photos/" + photos.black + "/" + photos.white);
+        delete photos.black; delete photos.white;
+        $("l-black").classList.remove("done"); $("l-white").classList.remove("done");
+      } else $("message").textContent = message;
+    } catch (e) {
+      message = e.message; $("message").textContent = message; call("pattern/MENU");
+    }
+  };
+}
+
+call("state", "GET");
+setInterval(() => { if (!document.hidden && shown !== "done") call("state", "GET"); }, 700);
+</script>
+</body>
+</html>

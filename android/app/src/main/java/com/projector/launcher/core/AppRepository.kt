@@ -3,14 +3,24 @@ package com.projector.launcher.core
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+
+data class AppVisual(
+    val drawable: Drawable?,
+    val isBanner: Boolean,
+    val dominantColor: Int
+)
 
 class AppRepository(private val context: Context) {
 
     private val packageManager: PackageManager = context.packageManager
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val iconCache = LruCache<String, Drawable>(MAX_CACHED_ICONS)
+    private val visualCache = LruCache<String, AppVisual>(MAX_CACHED_ICONS)
 
     fun loadInstalledApps(): List<AppEntry> {
         val entries = linkedMapOf<String, AppEntry>()
@@ -32,6 +42,76 @@ class AppRepository(private val context: Context) {
             drawable
         } catch (_: PackageManager.NameNotFoundException) {
             null
+        }
+    }
+
+    /**
+     * Prefers the real Android TV 16:9 banner when the app ships one. Otherwise returns the
+     * standard app icon plus a sleek darkened dominant brand color so square icons NEVER crop.
+     */
+    fun getAppVisual(packageName: String): AppVisual {
+        visualCache.get(packageName)?.let { return it }
+        val banner = try {
+            val leanbackComp = packageManager.getLeanbackLaunchIntentForPackage(packageName)?.component
+            (if (leanbackComp != null) packageManager.getActivityBanner(leanbackComp) else null)
+                ?: packageManager.getApplicationBanner(packageName)
+        } catch (_: Exception) {
+            null
+        }
+
+        val visual = if (banner != null) {
+            AppVisual(drawable = banner, isBanner = true, dominantColor = Color.rgb(24, 30, 42))
+        } else {
+            val icon = getAppIcon(packageName)
+            val isWide = icon != null && icon.intrinsicWidth > 0 && icon.intrinsicHeight > 0 &&
+                icon.intrinsicWidth > (icon.intrinsicHeight * 1.35f)
+            val domColor = if (!isWide && icon != null) sampleDominantBrandColor(icon) else Color.rgb(28, 34, 48)
+            AppVisual(drawable = icon, isBanner = isWide, dominantColor = domColor)
+        }
+        visualCache.put(packageName, visual)
+        return visual
+    }
+
+    private fun sampleDominantBrandColor(drawable: Drawable): Int {
+        return try {
+            val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val prev = drawable.copyBounds()
+            drawable.setBounds(0, 0, 16, 16)
+            drawable.draw(canvas)
+            drawable.bounds = prev
+
+            var rSum = 0L; var gSum = 0L; var bSum = 0L; var count = 0
+            for (y in 0 until 16) {
+                for (x in 0 until 16) {
+                    val c = bmp.getPixel(x, y)
+                    val a = (c ushr 24) and 0xFF
+                    if (a < 180) continue
+                    val r = (c shr 16) and 0xFF
+                    val g = (c shr 8) and 0xFF
+                    val b = c and 0xFF
+                    val maxC = maxOf(r, g, b)
+                    val minC = minOf(r, g, b)
+                    // Skip near-white/black neutral pixels so vibrant brand hues win.
+                    if (maxC > 240 && minC > 220) continue
+                    if (maxC < 24) continue
+                    val wt = if (maxC - minC > 35) 3 else 1
+                    rSum += r * wt; gSum += g * wt; bSum += b * wt
+                    count += wt
+                }
+            }
+            bmp.recycle()
+            if (count == 0) {
+                Color.rgb(30, 36, 52)
+            } else {
+                // Darken slightly so centered icons pop crisply against the card.
+                val r = ((rSum / count) * 0.56f).toInt().coerceIn(22, 160)
+                val g = ((gSum / count) * 0.56f).toInt().coerceIn(22, 160)
+                val b = ((bSum / count) * 0.56f).toInt().coerceIn(22, 160)
+                Color.rgb(r, g, b)
+            }
+        } catch (_: Exception) {
+            Color.rgb(30, 36, 52)
         }
     }
 
@@ -137,6 +217,7 @@ class AppRepository(private val context: Context) {
 
     fun trimMemory() {
         iconCache.evictAll()
+        visualCache.evictAll()
     }
 
     private fun queryActivities(

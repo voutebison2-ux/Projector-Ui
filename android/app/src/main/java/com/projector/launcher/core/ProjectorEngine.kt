@@ -23,6 +23,7 @@ import com.projector.launcher.core.perf.DebugLimitsConfig
 import com.projector.launcher.core.perf.DebugLimitsStore
 import com.projector.launcher.core.perf.IdleProcessingScheduler
 import com.projector.launcher.core.perf.PosterDepthPipeline
+import com.projector.launcher.core.perf.PreRenderCacheManager
 import com.projector.launcher.core.perf.ProcessingPriority
 import com.projector.launcher.core.sleep.SleepTimerController
 import com.projector.launcher.core.update.SelfUpdateController
@@ -76,11 +77,13 @@ class ProjectorEngine(context: Context) {
         scheduler = scheduler
     )
     val glassBaker = LiquidGlassBaker()
+    val preRenderCache = PreRenderCacheManager(appContext)
     val sceneBackdrop = SceneBackdropManager(
         depthEstimator = depthEstimator,
         posterPipeline = posterPipeline,
         glassBaker = glassBaker,
-        scheduler = scheduler
+        scheduler = scheduler,
+        preRenderCache = preRenderCache
     )
 
     private val _clockStyle = MutableStateFlow(clockStyleStore.load())
@@ -193,6 +196,19 @@ class ProjectorEngine(context: Context) {
         val next = transform(_displayPrefs.value)
         _displayPrefs.value = next
         displayPrefsStore.save(next)
+    }
+
+    suspend fun preRenderEverything() {
+        preRenderCache.preRenderAll(
+            wallpapers = wallpapers,
+            seriesArtwork = seriesArtwork,
+            depthEstimator = depthEstimator,
+            maxWallpaperWidth = _debugLimits.value.maxWallpaperWidth()
+        )
+    }
+
+    fun clearPreRenderCache() {
+        preRenderCache.clearAll()
     }
 
     fun updateClockStyle(transform: (LockClockStyle) -> LockClockStyle) {

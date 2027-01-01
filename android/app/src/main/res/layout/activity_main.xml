@@ -66,7 +66,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="v1.00.002"
+                    android:text="v1.00.003"
                     android:textColor="#B8C0D0"
                     android:textSize="11sp" />
 
@@ -228,7 +228,9 @@
                     android:layout_height="match_parent"
                     android:clipChildren="true"
                     android:clipToPadding="true"
+                    android:fadingEdgeLength="52dp"
                     android:fillViewport="true"
+                    android:requiresFadingEdge="vertical"
                     android:scrollbars="none">
 
                     <LinearLayout
@@ -363,7 +365,9 @@
                         android:layout_height="0dp"
                         android:layout_weight="1"
                         android:clipToPadding="false"
-                        android:descendantFocusability="afterDescendants" />
+                        android:descendantFocusability="afterDescendants"
+                        android:fadingEdgeLength="44dp"
+                        android:requiresFadingEdge="vertical" />
                 </LinearLayout>
 
                 <!-- HDMI TAB: HDMI Sources & Wireless Mirroring -->
@@ -371,6 +375,8 @@
                     android:id="@+id/paneHdmi"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:fadingEdgeLength="40dp"
+                    android:requiresFadingEdge="vertical"
                     android:visibility="gone">
 
                     <LinearLayout
@@ -544,8 +550,11 @@
                         app:sensorHighlight="true">
 
                         <ScrollView
+                            android:id="@+id/settingsDetailScroll"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
+                            android:fadingEdgeLength="38dp"
+                            android:requiresFadingEdge="vertical"
                             android:scrollbars="none">
 
                             <LinearLayout
@@ -981,30 +990,49 @@
             android:clickable="true"
             android:focusable="true" />
 
-        <!-- Clean borderless unlock content floating directly over the dimmed wallpaper -->
+        <!-- Clean borderless unlock content with individual Liquid Glass keys floating over wallpaper -->
         <LinearLayout
             android:id="@+id/unlockContentContainer"
             android:layout_width="320dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:gravity="center_horizontal"
             android:orientation="vertical"
             android:paddingHorizontal="20dp"
             android:paddingVertical="14dp">
 
-            <TextView
-                android:id="@+id/txtPinValue"
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/glassPinDisplay"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                android:letterSpacing="0.22"
-                android:shadowColor="#CC000000"
-                android:shadowDy="2"
-                android:shadowRadius="8"
-                android:text="••••"
-                android:textColor="#FFFFFF"
-                android:textSize="36sp"
-                android:textStyle="bold" />
+                android:layout_marginBottom="18dp"
+                app:adaptiveTint="false"
+                app:bevelWidth="14dp"
+                app:cornerRadius="999dp"
+                app:dispersionStrength="0.18"
+                app:glassMaterial="regular"
+                app:glassTint="#0C121E"
+                app:glassTintStrength="0.28"
+                app:refractionHeight="16dp"
+                app:sensorHighlight="true">
+
+                <TextView
+                    android:id="@+id/txtPinValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.24"
+                    android:paddingHorizontal="24dp"
+                    android:paddingVertical="6dp"
+                    android:shadowColor="#E0000000"
+                    android:shadowDy="2"
+                    android:shadowRadius="8"
+                    android:text="••••"
+                    android:textColor="#FFFFFF"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+            </com.example.liquidglass.LiquidGlassView>
 
             <TextView
                 android:id="@+id/txtPinHint"
@@ -1019,245 +1047,387 @@
                 android:textSize="12sp"
                 android:visibility="gone" />
 
-                <!-- PIN Keypad Container -->
-                <GridLayout
-                    android:id="@+id/pinKeypadContainer"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:columnCount="3"
-                    android:rowCount="4">
+            <!-- Individual Circular Liquid Glass PIN Keys (NO outer box!) -->
+            <GridLayout
+                android:id="@+id/pinKeypadContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:columnCount="3"
+                android:rowCount="4">
 
-                    <TextView
-                        android:id="@+id/key1"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="1"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key1"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="1" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key2"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="2"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key2"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="2" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key3"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="3"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key3"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="3" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key4"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="4"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key4"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="4" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key5"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="5"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key5"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="5" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key6"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="6"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key6"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="6" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key7"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="7"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key7"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="7" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key8"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="8"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key8"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="8" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key9"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="9"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key9"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="9" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/keyBack"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="←"
-                        android:textColor="#CBD5E1"
-                        android:textSize="19sp" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/keyBack"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="←" android:textColor="#E2E8F0" android:textSize="20sp" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/key0"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="0"
-                        android:textColor="#FFFFFF"
-                        android:textSize="21sp"
-                        android:textStyle="bold" />
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/key0"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="0" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                </com.example.liquidglass.LiquidGlassView>
 
-                    <TextView
-                        android:id="@+id/keyDel"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:layout_margin="6dp"
-                        android:background="@drawable/pin_key_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:text="⌫"
-                        android:textColor="#CBD5E1"
-                        android:textSize="18sp" />
-                </GridLayout>
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/keyDel"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
+                    android:layout_margin="7dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.22"
+                    app:glassMaterial="regular"
+                    app:glassTint="#0C121E"
+                    app:glassTintStrength="0.28"
+                    app:refractionHeight="22dp"
+                    app:sensorHighlight="true">
+                    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:shadowColor="#E0000000" android:shadowDy="1.5" android:shadowRadius="6" android:text="⌫" android:textColor="#E2E8F0" android:textSize="18sp" />
+                </com.example.liquidglass.LiquidGlassView>
+            </GridLayout>
 
-                <!-- 3x3 Pattern Dots Container -->
+            <!-- 3x3 Pattern Dots Container -->
+            <LinearLayout
+                android:id="@+id/patternDotsContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.projector.launcher.ui.PatternDotsLockView
+                    android:id="@+id/patternDotsView"
+                    android:layout_width="228dp"
+                    android:layout_height="228dp" />
+
                 <LinearLayout
-                    android:id="@+id/patternDotsContainer"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
 
-                    <com.projector.launcher.ui.PatternDotsLockView
-                        android:id="@+id/patternDotsView"
-                        android:layout_width="228dp"
-                        android:layout_height="228dp" />
-
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/btnPatternClear"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:orientation="horizontal">
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="10dp"
+                        android:background="@drawable/tv_focus_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="18dp"
+                        android:text="Clear"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
 
-                        <TextView
-                            android:id="@+id/btnPatternClear"
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:layout_marginEnd="10dp"
-                            android:background="@drawable/tv_focus_bg"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="18dp"
-                            android:text="Clear"
-                            android:textColor="#FFFFFF"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/btnPatternUnlock"
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:background="@drawable/nav_tab_active_bg"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:paddingHorizontal="20dp"
-                            android:text="Unlock"
-                            android:textColor="#0E1014"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/btnPatternUnlock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:background="@drawable/nav_tab_active_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingHorizontal="20dp"
+                        android:text="Unlock"
+                        android:textColor="#0E1014"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
+            </LinearLayout>
 
-                <!-- Seamless PIN / Dots fallback switcher -->
+            <!-- Seamless Liquid Glass PIN / Dots fallback switcher -->
+            <com.example.liquidglass.LiquidGlassView
+                android:id="@+id/glassSwitchChallenge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                app:adaptiveTint="false"
+                app:bevelWidth="14dp"
+                app:cornerRadius="999dp"
+                app:dispersionStrength="0.16"
+                app:glassMaterial="regular"
+                app:glassTint="#0C121E"
+                app:glassTintStrength="0.34"
+                app:refractionHeight="14dp"
+                app:sensorHighlight="true">
+
                 <TextView
                     android:id="@+id/btnSwitchUnlockChallenge"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/settings_row_bg"
+                    android:layout_height="36dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingHorizontal="16dp"
+                    android:paddingHorizontal="18dp"
+                    android:shadowColor="#E0000000"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="6"
                     android:text="Switch to Pattern Dots"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp" />
+            </com.example.liquidglass.LiquidGlassView>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- ================================================================ -->
+    <!-- ALL RECOMMENDED SHOWS OVERLAY (OPENED BY 6TH "SEE ALL" CARD)      -->
+    <!-- ================================================================ -->
+    <FrameLayout
+        android:id="@+id/allShowsOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#DC0B0E14"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="28dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="All Recommended Shows"
+                    android:textColor="#FFFFFF"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnCloseAllShows"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/nav_tab_active_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="20dp"
+                    android:text="Back"
+                    android:textColor="#0E1014"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvAllShows"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
+                android:fadingEdgeLength="44dp"
+                android:requiresFadingEdge="vertical" />
         </LinearLayout>
     </FrameLayout>
 

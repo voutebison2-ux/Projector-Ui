@@ -1,19 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="148dp"
-    android:layout_height="96dp"
+    android:layout_width="156dp"
+    android:layout_height="92dp"
     android:layout_marginEnd="14dp"
     android:background="@drawable/app_logo_card_bg"
     android:clickable="true"
     android:focusable="true">
 
-    <!-- Full-bleed app logo filling the entire card -->
+    <!-- Dominant brand-color backing used when app has a square icon instead of a TV banner -->
+    <View
+        android:id="@+id/appCardTintBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#1E2636" />
+
+    <!-- Real Android TV 16:9 banner (shown only when app provides a banner!) -->
     <ImageView
-        android:id="@+id/imgAppIcon"
+        android:id="@+id/imgAppBanner"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@null"
-        android:scaleType="centerCrop" />
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <!-- Clean centered uncropped icon (never chopped!) -->
+    <ImageView
+        android:id="@+id/imgAppIcon"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="center"
+        android:layout_marginBottom="10dp"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter" />
 
     <!-- Subtle top-right pin badge -->
     <TextView
@@ -32,7 +50,7 @@
     <!-- Crisp bottom scrim with 1-line title only -->
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="38dp"
+        android:layout_height="34dp"
         android:layout_gravity="bottom"
         android:background="@drawable/app_card_label_scrim"
         android:paddingHorizontal="9dp"
@@ -44,14 +62,14 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:ellipsize="end"
-            android:gravity="start"
+            android:gravity="center"
             android:maxLines="1"
             android:shadowColor="#CC000000"
             android:shadowDx="0"
             android:shadowDy="1"
             android:shadowRadius="4"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </FrameLayout>
 
