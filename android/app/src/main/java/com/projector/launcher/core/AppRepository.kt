@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import androidx.core.content.ContextCompat
 import com.projector.launcher.core.icon.IconThemeManager
 
 data class AppVisual(
@@ -35,11 +36,30 @@ class AppRepository(
         queryActivities(Intent.CATEGORY_LEANBACK_LAUNCHER, isTvApp = true, pinned = pinned, hidden = hidden, into = entries)
         queryActivities(Intent.CATEGORY_LAUNCHER, isTvApp = false, pinned = pinned, hidden = hidden, into = entries)
 
+        // Include built-in PIC apps (Browser, Gallery, File Explorer, Storage, Phone Remote) with their own icons.
+        for (spec in BuiltinApps.all) {
+            if (spec.packageName in hidden || entries.containsKey(spec.packageName)) continue
+            entries[spec.packageName] = AppEntry(
+                packageName = spec.packageName,
+                label = spec.label,
+                category = spec.category,
+                isTvApp = true,
+                lastLaunchedAt = getLastLaunchTime(spec.packageName),
+                launchCount = getLaunchCount(spec.packageName),
+                isPinned = spec.packageName in pinned
+            )
+        }
+
         return AppClassifier.sortApps(entries.values.toList())
     }
 
     fun getAppIcon(packageName: String): Drawable? {
         iconCache.get(packageName)?.let { return it }
+        BuiltinApps.find(packageName)?.let { spec ->
+            return ContextCompat.getDrawable(context, spec.iconRes)?.also {
+                iconCache.put(packageName, it)
+            }
+        }
         return try {
             val drawable = packageManager.getApplicationIcon(packageName)
             iconCache.put(packageName, drawable)
@@ -81,6 +101,12 @@ class AppRepository(
                 visualCache.put(cacheKey, visual)
                 return visual
             }
+        }
+
+        BuiltinApps.find(packageName)?.let { spec ->
+            val visual = AppVisual(drawable = originalIcon, isBanner = false, dominantColor = spec.brandColor)
+            visualCache.put(cacheKey, visual)
+            return visual
         }
 
         val banner = try {

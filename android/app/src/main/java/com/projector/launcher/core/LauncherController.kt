@@ -21,6 +21,8 @@ class LauncherController(
     private val hdmiController = HdmiController(context.applicationContext, appRepository)
     val systemController = ProjectorSystemController(context.applicationContext)
 
+    var builtinAppLauncher: ((String) -> Boolean)? = null
+
     private val _state = MutableStateFlow(LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
 
@@ -82,6 +84,14 @@ class LauncherController(
     }
 
     fun launchApp(packageName: String): Boolean {
+        if (BuiltinApps.isBuiltin(packageName)) {
+            val launched = builtinAppLauncher?.invoke(packageName) == true
+            if (launched) {
+                appRepository.recordLaunch(packageName)
+                refresh()
+            }
+            return launched
+        }
         val intent = appRepository.getLaunchIntent(packageName) ?: return false
         return try {
             context.startActivity(intent)

@@ -33,6 +33,8 @@ class LiquidDropHudView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
 
+    var cleanMatteMode: Boolean = false
+
     private var iconText = "🔊"
     private var labelText = "Volume"
     private var targetPercent = 50
@@ -209,14 +211,20 @@ class LiquidDropHudView @JvmOverloads constructor(
         }
         val showNeck = neckStrength > 0.04f && pillTop > -pillH * 0.6f
 
-        val bgTopAlpha = (205 * clamped).toInt().coerceIn(0, 215)
-        val bgBotAlpha = (232 * clamped).toInt().coerceIn(0, 238)
-        bodyPaint.shader = LinearGradient(
-            0f, max(0f, pillTop), 0f, max(1f, pillBottom),
-            Color.argb(bgTopAlpha, 26, 36, 54),
-            Color.argb(bgBotAlpha, 12, 18, 30),
-            Shader.TileMode.CLAMP
-        )
+        if (cleanMatteMode) {
+            val matteAlpha = (255 * clamped).toInt().coerceIn(0, 255)
+            bodyPaint.shader = null
+            bodyPaint.color = Color.argb(matteAlpha, 24, 30, 40)
+        } else {
+            val bgTopAlpha = (205 * clamped).toInt().coerceIn(0, 215)
+            val bgBotAlpha = (232 * clamped).toInt().coerceIn(0, 238)
+            bodyPaint.shader = LinearGradient(
+                0f, max(0f, pillTop), 0f, max(1f, pillBottom),
+                Color.argb(bgTopAlpha, 26, 36, 54),
+                Color.argb(bgBotAlpha, 12, 18, 30),
+                Shader.TileMode.CLAMP
+            )
+        }
 
         if (showNeck) {
             val topHalfW = (52f * density) * (0.45f + 0.55f * neckStrength)
@@ -234,32 +242,39 @@ class LiquidDropHudView @JvmOverloads constructor(
             canvas.drawPath(neckPath, bodyPaint)
         }
 
-        // Translucent floating glass pill
+        // Translucent floating glass pill (or solid matte RecsUi pill in Clean Matte mode)
         canvas.drawRoundRect(pillRect, corner, corner, bodyPaint)
 
-        // Subtle chromatic glass specular highlight along the top bevel
-        specularPaint.shader = LinearGradient(
-            pillLeft, pillTop, pillRight, pillTop + pillH * 0.5f,
-            intArrayOf(
-                Color.argb((70 * clamped).toInt(), 180, 225, 255),
-                Color.argb((36 * clamped).toInt(), 255, 255, 255),
-                Color.argb((58 * clamped).toInt(), 200, 190, 255)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(
-            pillLeft + 1.5f * density,
-            pillTop + 1.5f * density,
-            pillRight - 1.5f * density,
-            pillTop + pillH * 0.45f,
-            corner * 0.85f,
-            corner * 0.85f,
-            specularPaint
-        )
+        if (!cleanMatteMode) {
+            // Subtle chromatic glass specular highlight along the top bevel
+            specularPaint.shader = LinearGradient(
+                pillLeft, pillTop, pillRight, pillTop + pillH * 0.5f,
+                intArrayOf(
+                    Color.argb((70 * clamped).toInt(), 180, 225, 255),
+                    Color.argb((36 * clamped).toInt(), 255, 255, 255),
+                    Color.argb((58 * clamped).toInt(), 200, 190, 255)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(
+                pillLeft + 1.5f * density,
+                pillTop + 1.5f * density,
+                pillRight - 1.5f * density,
+                pillTop + pillH * 0.45f,
+                corner * 0.85f,
+                corner * 0.85f,
+                specularPaint
+            )
+        }
 
-        // Outer glass rim
-        rimPaint.color = Color.argb((115 * clamped).toInt(), 255, 255, 255)
+        // Outer glass / matte rim
+        rimPaint.strokeWidth = if (cleanMatteMode) 1.2f * density else 1.4f * density
+        rimPaint.color = if (cleanMatteMode) {
+            Color.argb((255 * clamped).toInt(), 46, 58, 72)
+        } else {
+            Color.argb((115 * clamped).toInt(), 255, 255, 255)
+        }
         canvas.drawRoundRect(pillRect, corner, corner, rimPaint)
 
         // Fade inner controls in once the pill starts detaching cleanly

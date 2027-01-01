@@ -7,6 +7,11 @@ enum class AppThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+enum class InterfaceStyle(val label: String) {
+    LIQUID_GLASS("Liquid Glass"),
+    CLEAN_MATTE("Clean Matte (Recs)")
+}
+
 enum class SeriesBackdropMode(val label: String) {
     DEPTH_DETACHED("3D Detached"),
     WATER_RIPPLE("Liquid Ripple"),
@@ -29,6 +34,7 @@ enum class ScreensaverMode(val label: String) {
 
 data class DisplayPrefs(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val interfaceStyle: InterfaceStyle = InterfaceStyle.LIQUID_GLASS,
     val seriesBackdropMode: SeriesBackdropMode = SeriesBackdropMode.DEPTH_DETACHED,
     val iconStyle: AppIconStyle = AppIconStyle.ORIGINAL,
     val showWeatherPill: Boolean = false,
@@ -43,6 +49,7 @@ class DisplayPrefsStore(context: Context) {
     fun load(): DisplayPrefs {
         return DisplayPrefs(
             themeMode = enumOrDefault(prefs.getString(KEY_THEME_MODE, null), AppThemeMode.DARK),
+            interfaceStyle = enumOrDefault(prefs.getString(KEY_INTERFACE_STYLE, null), InterfaceStyle.LIQUID_GLASS),
             seriesBackdropMode = enumOrDefault(prefs.getString(KEY_SERIES_MODE, null), SeriesBackdropMode.DEPTH_DETACHED),
             iconStyle = enumOrDefault(prefs.getString(KEY_ICON_STYLE, null), AppIconStyle.ORIGINAL),
             showWeatherPill = prefs.getBoolean(KEY_WEATHER_PILL, false),
@@ -54,6 +61,7 @@ class DisplayPrefsStore(context: Context) {
     fun save(value: DisplayPrefs) {
         prefs.edit()
             .putString(KEY_THEME_MODE, value.themeMode.name)
+            .putString(KEY_INTERFACE_STYLE, value.interfaceStyle.name)
             .putString(KEY_SERIES_MODE, value.seriesBackdropMode.name)
             .putString(KEY_ICON_STYLE, value.iconStyle.name)
             .putBoolean(KEY_WEATHER_PILL, value.showWeatherPill)
@@ -74,6 +82,7 @@ class DisplayPrefsStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "projector_display_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_INTERFACE_STYLE = "interface_style"
         private const val KEY_SERIES_MODE = "series_backdrop_mode"
         private const val KEY_ICON_STYLE = "icon_style"
         private const val KEY_WEATHER_PILL = "show_weather_pill"

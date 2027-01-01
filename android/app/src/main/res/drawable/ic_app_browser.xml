@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Cobalt rounded badge -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M11,2 L37,2 C41.97,2 46,6.03 46,11 L46,37 C46,41.97 41.97,46 37,46 L11,46 C6.03,46 2,41.97 2,37 L2,11 C2,6.03 6.03,2 11,2 Z" />
+    <!-- Outer globe circle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,11 A13,13 0 1,0 24,37 A13,13 0 1,0 24,11 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8" />
+    <!-- Vertical meridian ellipse -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,11 C29,11 31,16.8 31,24 C31,31.2 29,37 24,37 C19,37 17,31.2 17,24 C17,16.8 19,11 24,11 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2" />
+    <!-- Equator line -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M11.5,24 L36.5,24"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2" />
+    <!-- Latitude arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14,17.5 L34,17.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14,30.5 L34,30.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8" />
+</vector>

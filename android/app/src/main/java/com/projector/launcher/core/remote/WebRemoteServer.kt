@@ -45,6 +45,9 @@ object WebRemoteProtocol {
 
     fun isAllowedAction(action: String): Boolean = action in allowedActions
 
+    fun shouldAutoStopOnUiClose(isRunning: Boolean, hasConnectedPhone: Boolean): Boolean =
+        isRunning && !hasConnectedPhone
+
     fun parseQueryParams(target: String): Map<String, String> {
         val qIdx = target.indexOf('?')
         if (qIdx < 0 || qIdx == target.lastIndex) return emptyMap()
@@ -76,11 +79,16 @@ object WebRemoteProtocol {
 class WebRemoteServer(
     private val preferredPort: Int = 8787,
     private val onCommand: (action: String, value: String) -> Unit,
-    private val stateProvider: () -> String
+    private val stateProvider: () -> String,
+    private val onClientConnected: (() -> Unit)? = null
 ) {
 
     @Volatile
     var isRunning: Boolean = false
+        private set
+
+    @Volatile
+    var hasConnectedPhone: Boolean = false
         private set
 
     var token: String = WebRemoteProtocol.generateToken()
@@ -98,6 +106,7 @@ class WebRemoteServer(
     fun start(): Boolean {
         if (isRunning) return true
         token = WebRemoteProtocol.generateToken()
+        hasConnectedPhone = false
         return try {
             val socket = try {
                 ServerSocket(preferredPort)
@@ -141,6 +150,7 @@ class WebRemoteServer(
 
     fun stop() {
         isRunning = false
+        hasConnectedPhone = false
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -173,6 +183,11 @@ class WebRemoteServer(
         if (!WebRemoteProtocol.validateToken(token, params["k"])) {
             writeResponse(out, "403 Forbidden", "text/plain; charset=utf-8", "Invalid or missing pairing code")
             return
+        }
+
+        if (!hasConnectedPhone) {
+            hasConnectedPhone = true
+            onClientConnected?.invoke()
         }
 
         when {

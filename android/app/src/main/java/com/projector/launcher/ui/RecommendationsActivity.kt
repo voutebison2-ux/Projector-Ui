@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -16,6 +17,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.recs.Recommendation
@@ -49,12 +51,16 @@ class RecommendationsActivity : Activity() {
         val recommendation: Recommendation? = null,
         val seen: SeenGuess? = null
     ) : Item
+    private class Shelf(val id: String, val cards: List<Card>) : Item
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: RecommendationEngine
     private lateinit var heading: TextView
     private lateinit var status: TextView
     private lateinit var search: EditText
+    private lateinit var btnForYou: TextView
+    private lateinit var btnLogWatched: TextView
+    private lateinit var btnYourRatings: TextView
     private lateinit var grid: RecyclerView
     private val adapter = CardAdapter()
     private var mode = Mode.FOR_YOU
@@ -92,14 +98,19 @@ class RecommendationsActivity : Activity() {
                 true
             }
         }
+        val back = RecsUi.button(this, "← Back") { handleBack() }
+        btnForYou = RecsUi.button(this, "For you", primary = true) { show(Mode.FOR_YOU) }
+        btnLogWatched = RecsUi.button(this, "Log something you watched") { show(Mode.SEARCH) }
+        btnYourRatings = RecsUi.button(this, "Your ratings") { show(Mode.RATED) }
         val connect = RecsUi.button(this, "Connect apps") {
             setResult(RESULT_OPEN_SETTINGS)
             finish()
         }
         val bar = LinearLayout(this).apply {
-            addView(RecsUi.button(context, "For you") { show(Mode.FOR_YOU) }, RecsUi.wrap(end = dp(8)))
-            addView(RecsUi.button(context, "Log something you watched") { show(Mode.SEARCH) }, RecsUi.wrap(end = dp(8)))
-            addView(RecsUi.button(context, "Your ratings") { show(Mode.RATED) }, RecsUi.wrap(end = dp(8)))
+            addView(back, RecsUi.wrap(end = dp(10)))
+            addView(btnForYou, RecsUi.wrap(end = dp(8)))
+            addView(btnLogWatched, RecsUi.wrap(end = dp(8)))
+            addView(btnYourRatings, RecsUi.wrap(end = dp(8)))
             addView(connect)
         }
         grid = RecyclerView(this).apply {
@@ -130,8 +141,45 @@ class RecommendationsActivity : Activity() {
         if (mode == Mode.FOR_YOU) engine.update { it.returned(System.currentTimeMillis()) }
     }
 
+    private fun handleBack() {
+        if (mode != Mode.FOR_YOU) {
+            show(Mode.FOR_YOU)
+        } else {
+            finish()
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            handleBack()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun updateTabHighlight() {
+        val d = resources.displayMetrics.density
+        val radius = 12 * d
+        fun style(btn: TextView, active: Boolean) {
+            btn.setTextColor(
+                android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                    intArrayOf(Color.rgb(8, 17, 14), if (active) RecsUi.ACCENT else Color.WHITE)
+                )
+            )
+            btn.background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), RecsUi.rounded(RecsUi.ACCENT, radius))
+                addState(intArrayOf(), RecsUi.rounded(if (active) Color.rgb(42, 58, 62) else Color.rgb(35, 41, 54), radius))
+            }
+        }
+        style(btnForYou, mode == Mode.FOR_YOU)
+        style(btnLogWatched, mode == Mode.SEARCH)
+        style(btnYourRatings, mode == Mode.RATED)
+    }
+
     private fun show(next: Mode) {
         mode = next
+        updateTabHighlight()
         search.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
         if (next == Mode.SEARCH) {
             results = emptyList()
@@ -182,16 +230,68 @@ class RecommendationsActivity : Activity() {
 
     private fun forYou(log: WatchLog, seen: List<SeenGuess>, matches: List<Recommendation>): List<Item> = buildList {
         if (log.isEmpty) add(Guide)
-        if (seen.isNotEmpty()) {
-            add(Header(if (seen.any { it.fromEvidence }) "Probably watched. How were they?" else "Have you seen these?"))
-            seen.forEach { s ->
+
+        // Combine feed.seen + extra unrated titles from log.seen into a horizontal peeking rail
+        val seenIds = HashSet<String>()
+        val seenCards = mutableListOf<Card>()
+        seen.forEach { s ->
+            if (seenCards.size < 12 && seenIds.add(s.title.id)) {
                 val source = log.seen.firstOrNull { it.title.id == s.title.id }?.source
-                add(Card(s.title, "${s.percent}% likely seen", source?.let { "From $it" } ?: kindOf(s.title), seen = s))
+                seenCards.add(
+                    Card(
+                        s.title,
+                        "${s.percent}% likely seen",
+                        source?.let { "From $it" } ?: kindOf(s.title),
+                        seen = s
+                    )
+                )
             }
         }
+        log.seen
+            .sortedWith(compareByDescending<com.projector.launcher.core.recs.SeenTitle> { it.strength }.thenByDescending { it.at })
+            .forEach { st ->
+                if (seenCards.size < 12 && !log.isRated(st.title.id) && st.title.id !in log.notSeen && seenIds.add(st.title.id)) {
+                    val pct = (st.strength * 100f).toInt().coerceIn(1, 99)
+                    seenCards.add(
+                        Card(
+                            st.title,
+                            "$pct% likely seen",
+                            "From ${st.source}",
+                            seen = SeenGuess(st.title, pct, fromEvidence = true)
+                        )
+                    )
+                }
+            }
+
+        if (seenCards.isNotEmpty()) {
+            val baseTitle = if (seen.any { it.fromEvidence }) "Probably watched. How were they?" else "Have you watched?"
+            val scrollHint = if (seenCards.size > 4) "  ·  Scroll →" else ""
+            add(Header("$baseTitle$scrollHint"))
+            add(Shelf("seen", seenCards))
+        }
+
+        // "Because you liked <Title>" horizontal peeking shelves
+        val likedShelves = RecsSimilarityHelper.buildBecauseYouLikedShelves(log.ratings, matches)
+        likedShelves.forEach { shelf ->
+            val scrollHint = if (shelf.items.size > 4) "  ·  Scroll →" else ""
+            add(Header("Because you liked ${shelf.anchor.title.name}$scrollHint"))
+            add(
+                Shelf(
+                    id = "liked_${shelf.anchor.title.id}",
+                    cards = shelf.items.map { rec ->
+                        Card(rec.title, "${rec.percent}% match", noteFor(rec.title), rec)
+                    }
+                )
+            )
+        }
+
         if (matches.isNotEmpty()) {
             add(Header("Best matches"))
-            matches.forEach { add(Card(it.title, "${it.percent}% match", noteFor(it.title), it)) }
+            matches.forEach { rec ->
+                val similar = RecsSimilarityHelper.findSimilarWatched(rec.title, log.ratings, max = 2)
+                val reasonNote = RecsSimilarityHelper.cardReasonNote(rec, similar, noteFor(rec.title))
+                add(Card(rec.title, "${rec.percent}% match", reasonNote, rec))
+            }
         }
     }
 
@@ -279,6 +379,7 @@ class RecommendationsActivity : Activity() {
         override fun getItemId(position: Int) = when (val item = items[position]) {
             is Card -> item.title.id.drop(2).toLong() + if (item.seen != null) SEEN_IDS else 0L
             is Header -> -2L - item.text.hashCode().toLong().and(0xFFFFFFFFL)
+            is Shelf -> -1_000_000L - item.id.hashCode().toLong().and(0xFFFFFL)
             Guide -> -1L
         }
 
@@ -287,12 +388,14 @@ class RecommendationsActivity : Activity() {
         override fun getItemViewType(position: Int) = when (items[position]) {
             is Card -> 0
             is Header -> 1
+            is Shelf -> 3
             Guide -> 2
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder = when (viewType) {
             0 -> CardHolder(LinearLayout(parent.context))
             1 -> HeaderHolder(RecsUi.text(parent.context, "", 17f, Color.WHITE, bold = true))
+            3 -> ShelfHolder(RecyclerView(parent.context))
             else -> object : RecyclerView.ViewHolder(buildGuide()) {}
         }
 
@@ -300,12 +403,66 @@ class RecommendationsActivity : Activity() {
             when (val item = items[position]) {
                 is Card -> (holder as CardHolder).bind(item)
                 is Header -> (holder as HeaderHolder).label.text = item.text
+                is Shelf -> (holder as ShelfHolder).bind(item.cards)
                 Guide -> Unit
             }
         }
 
         override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
-            (holder as? CardHolder)?.recycle()
+            when (holder) {
+                is CardHolder -> holder.recycle()
+                is ShelfHolder -> holder.recycle()
+            }
+        }
+    }
+
+    private inner class ShelfHolder(private val rail: RecyclerView) : RecyclerView.ViewHolder(rail) {
+        private val d = resources.displayMetrics.density
+        private val cardWidthPx = ((resources.displayMetrics.widthPixels - (80 * d)) / 4.45f)
+            .toInt()
+            .coerceIn((140 * d).toInt(), (195 * d).toInt())
+        private val shelfAdapter = ShelfAdapter(cardWidthPx)
+
+        init {
+            rail.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            rail.layoutManager = LinearLayoutManager(rail.context, LinearLayoutManager.HORIZONTAL, false)
+            rail.adapter = shelfAdapter
+            rail.clipToPadding = false
+            rail.isHorizontalFadingEdgeEnabled = true
+            rail.setFadingEdgeLength((36 * d).toInt())
+            rail.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            rail.setPadding(0, (2 * d).toInt(), (28 * d).toInt(), (6 * d).toInt())
+        }
+
+        fun bind(cards: List<Card>) {
+            shelfAdapter.submit(cards)
+        }
+
+        fun recycle() {
+            shelfAdapter.submit(emptyList())
+        }
+    }
+
+    private inner class ShelfAdapter(private val cardWidthPx: Int) : RecyclerView.Adapter<CardHolder>() {
+        private var cards: List<Card> = emptyList()
+
+        fun submit(next: List<Card>) {
+            cards = next
+            notifyDataSetChanged()
+        }
+
+        override fun getItemCount(): Int = cards.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder {
+            return CardHolder(LinearLayout(parent.context), fixedWidthPx = cardWidthPx)
+        }
+
+        override fun onBindViewHolder(holder: CardHolder, position: Int) {
+            holder.bind(cards[position])
+        }
+
+        override fun onViewRecycled(holder: CardHolder) {
+            holder.recycle()
         }
     }
 
@@ -349,7 +506,10 @@ class RecommendationsActivity : Activity() {
         }
     }
 
-    private inner class CardHolder(private val box: LinearLayout) : RecyclerView.ViewHolder(box) {
+    private inner class CardHolder(
+        private val box: LinearLayout,
+        fixedWidthPx: Int = MATCH_PARENT
+    ) : RecyclerView.ViewHolder(box) {
         private val d = resources.displayMetrics.density
         private val poster = ImageView(box.context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -365,7 +525,9 @@ class RecommendationsActivity : Activity() {
             val pad = (7 * d).toInt()
             box.orientation = LinearLayout.VERTICAL
             box.gravity = Gravity.START
-            box.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            box.layoutParams = RecyclerView.LayoutParams(fixedWidthPx, WRAP_CONTENT).apply {
+                if (fixedWidthPx != MATCH_PARENT) marginEnd = (6 * d).toInt()
+            }
             box.setPadding(pad, pad, pad, pad)
             box.isFocusable = true
             box.isClickable = true

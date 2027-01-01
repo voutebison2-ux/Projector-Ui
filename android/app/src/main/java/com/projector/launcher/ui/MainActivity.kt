@@ -38,6 +38,7 @@ import android.widget.Toast
 import android.widget.VideoView
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -51,7 +52,9 @@ import com.projector.launcher.core.AppIconStyle
 import com.projector.launcher.core.AppThemeMode
 import com.projector.launcher.core.AppVisual
 import com.projector.launcher.core.BtDeviceItem
+import com.projector.launcher.core.BuiltinApps
 import com.projector.launcher.core.DisplayPrefs
+import com.projector.launcher.core.InterfaceStyle
 import com.projector.launcher.core.LauncherState
 import com.projector.launcher.core.ProjectorEngine
 import com.projector.launcher.core.SceneBackdropState
@@ -87,7 +90,11 @@ import com.projector.launcher.core.media.GalleryItem
 import com.projector.launcher.core.media.GalleryMediaType
 import com.projector.launcher.core.media.GalleryRepository
 import com.projector.launcher.core.media.LockMediaState
+import com.projector.launcher.core.remote.WebRemoteProtocol
 import com.projector.launcher.core.remote.WebRemoteServer
+import com.projector.launcher.core.storage.ExplorerEntry
+import com.projector.launcher.core.storage.ExplorerEntryKind
+import com.projector.launcher.core.storage.FileExplorerRepository
 import com.projector.launcher.core.storage.StorageAnalyzer
 import com.projector.launcher.core.storage.StorageFormat
 import com.projector.launcher.core.weather.WeatherService
@@ -187,6 +194,12 @@ class MainActivity : Activity() {
     private lateinit var txtRemoteUrl: TextView
     private lateinit var txtRemoteToken: TextView
     private lateinit var btnToggleWebRemote: TextView
+    private lateinit var fileExplorerOverlay: View
+    private lateinit var filesRootsRow: LinearLayout
+    private lateinit var txtFilesPath: TextView
+    private lateinit var filesListContainer: LinearLayout
+    private var currentExplorerDir: File? = null
+    private var currentExplorerRoot: File? = null
 
     private lateinit var galleryAdapter: GalleryAdapter
     private var galleryItems: List<GalleryItem> = emptyList()
@@ -338,6 +351,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         engine = ProjectorEngine(this)
+        engine.launcher.builtinAppLauncher = { pkg -> launchBuiltinApp(pkg) }
         color = ColorManager.get(this)
         recommendations = RecommendationEngine.get(this)
         perfMonitor = RealtimePerfMonitor(this)
@@ -345,7 +359,14 @@ class MainActivity : Activity() {
         weatherService = WeatherService(this)
         webRemoteServer = WebRemoteServer(
             onCommand = { action, value -> runOnUiThread { handleWebRemoteCommand(action, value) } },
-            stateProvider = { buildWebRemoteStateJson() }
+            stateProvider = { buildWebRemoteStateJson() },
+            onClientConnected = {
+                runOnUiThread {
+                    if (!isDestroyed && webRemoteOverlay.visibility == View.VISIBLE) {
+                        refreshWebRemoteUi()
+                    }
+                }
+            }
         )
         lastFastModeState = engine.preRenderCache.fastModeEnabled
 
@@ -580,6 +601,11 @@ class MainActivity : Activity() {
         txtRemoteToken = findViewById(R.id.txtRemoteToken)
         btnToggleWebRemote = findViewById(R.id.btnToggleWebRemote)
 
+        fileExplorerOverlay = findViewById(R.id.fileExplorerOverlay)
+        filesRootsRow = findViewById(R.id.filesRootsRow)
+        txtFilesPath = findViewById(R.id.txtFilesPath)
+        filesListContainer = findViewById(R.id.filesListContainer)
+
         wireV2Overlays()
 
         txtVersion.text = "v${BuildConfig.VERSION_NAME}"
@@ -638,9 +664,18 @@ class MainActivity : Activity() {
         applyBendParamsTo(glass, engine.debugLimits.value)
     }
 
+    private fun isCleanMatte(): Boolean =
+        engine.displayPrefs.value.interfaceStyle == InterfaceStyle.CLEAN_MATTE
+
     private fun applyBendParamsTo(glass: LiquidGlassView, limits: DebugLimitsConfig) {
+        if (isCleanMatte()) {
+            applyMatteSurfaceTo(glass)
+            return
+        }
         val d = resources.displayMetrics.density
         val bend = limits.glassBend
+        glass.background = null
+        glass.enableSensorHighlight = true
         glass.refractionHeight = bend.refractionDp * d
         glass.bevelWidth = bend.bevelDp * d
         glass.refractionFalloff = bend.falloff
@@ -667,9 +702,90 @@ class MainActivity : Activity() {
         glass.invalidate()
     }
 
+    private fun applyMatteSurfaceTo(glass: LiquidGlassView) {
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT &&
+            (glass === glassNavRail || glass === glassSettingsSidebar || glass === glassSettingsDetail || glass in dynamicHomeGlassCards)
+        val isPanel = glass === glassSettingsSidebar || glass === glassSettingsDetail ||
+            glass === glassEditorDock || glass === glassLockMedia
+        val surfaceColor = when {
+            isLight && isPanel -> Color.WHITE
+            isLight -> Color.rgb(230, 236, 245)
+            isPanel -> Color.rgb(24, 30, 40)
+            else -> Color.rgb(35, 41, 54)
+        }
+        val radius = when {
+            glass in pinGlassViews && glass !== glassPinDisplay && glass !== glassSwitchChallenge -> 999f * d
+            glass === glassNavRail || glass === glassLockPerf || glass === glassProximityBadge ||
+                glass === glassLockActions || glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
+            else -> 14f * d
+        }
+        glass.enableDynamicBackground = false
+        glass.backdropSource = null
+        glass.enableSensorHighlight = false
+        glass.refractionHeight = 0f
+        glass.bevelWidth = 0f
+        glass.dispersionStrength = 0f
+        glass.setGlassTint(surfaceColor, 1f)
+        glass.background = RecsUi.rounded(surfaceColor, radius)
+        glass.invalidate()
+    }
+
+    private fun applyInterfaceStyle() {
+        val matte = isCleanMatte()
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        liquidDropHud.cleanMatteMode = matte
+
+        if (matte) {
+            depthHomeBackdrop.visibility = View.GONE
+            homeBackdropScrim.visibility = View.GONE
+            stopHomeBackdropDrift()
+            val bg = if (isLight) Color.rgb(243, 245, 249) else Color.rgb(13, 16, 22)
+            rootFrame.setBackgroundColor(bg)
+            homeContainer.setBackgroundColor(bg)
+            topBrandBar.setBackgroundColor(if (isLight) Color.rgb(237, 241, 247) else Color.rgb(13, 16, 22))
+            btnOpenSearch.background = RecsUi.focusable(
+                if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
+                RecsUi.ACCENT,
+                12f * resources.displayMetrics.density
+            )
+            txtHomeWeather.background = RecsUi.rounded(
+                if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
+                12f * resources.displayMetrics.density
+            )
+            (listOf(
+                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+                glassLockPerf, glassProximityBadge, glassLockMedia,
+                glassLockActions, glassEditorDock
+            ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
+        } else {
+            depthHomeBackdrop.visibility = View.VISIBLE
+            homeBackdropScrim.visibility = View.VISIBLE
+            homeContainer.setBackgroundColor(Color.TRANSPARENT)
+            rootFrame.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(13, 16, 22))
+            topBrandBar.setBackgroundColor(if (isLight) Color.argb(188, 244, 247, 252) else Color.argb(88, 16, 20, 28))
+            btnOpenSearch.setBackgroundResource(R.drawable.settings_row_bg)
+            txtHomeWeather.setBackgroundResource(R.drawable.settings_row_bg)
+            setupLiquidGlass()
+            dynamicHomeGlassCards.forEach {
+                it.backdropSource = homeBackdropLayer
+                it.enableDynamicBackground = false
+                applyBendParamsTo(it, engine.debugLimits.value)
+            }
+            if (currentTab == HomeTab.HOME &&
+                engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
+                engine.displayPrefs.value.seriesBackdropMode == SeriesBackdropMode.DEPTH_DETACHED
+            ) {
+                startHomeBackdropDrift()
+            }
+        }
+        renderPerf(latestPerf)
+    }
+
     private fun applyDisplayPrefs(prefs: DisplayPrefs) {
         soundEngine.enabled = prefs.uiSoundsEnabled
         applyThemeMode(prefs.themeMode)
+        applyInterfaceStyle()
         applySeriesBackdropMode(prefs.seriesBackdropMode)
         refreshWeatherIfEnabled(force = false)
         resetIdleScreensaverTimer()
@@ -720,6 +836,10 @@ class MainActivity : Activity() {
     }
 
     private fun applySeriesBackdropMode(mode: SeriesBackdropMode) {
+        if (isCleanMatte()) {
+            stopHomeBackdropDrift()
+            return
+        }
         val limits = engine.debugLimits.value
         depthHomeBackdrop.minFrameIntervalMs = limits.frameMinIntervalMs()
         when (mode) {
@@ -758,8 +878,29 @@ class MainActivity : Activity() {
 
     private fun refreshTabVisuals() {
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val matte = isCleanMatte()
+        val d = resources.displayMetrics.density
         for ((tab, view) in navTabs) {
             val active = tab == currentTab
+            if (matte) {
+                view.background = RecsUi.focusable(
+                    normal = when {
+                        active -> RecsUi.ACCENT
+                        else -> Color.TRANSPARENT
+                    },
+                    focused = RecsUi.ACCENT,
+                    radius = 999f * d
+                )
+                view.setTextColor(
+                    when {
+                        active -> Color.rgb(8, 17, 14)
+                        isLight -> Color.rgb(15, 23, 42)
+                        else -> Color.WHITE
+                    }
+                )
+                view.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                continue
+            }
             view.setBackgroundResource(
                 when {
                     active && isLight -> R.drawable.nav_tab_active_light_bg
@@ -786,8 +927,27 @@ class MainActivity : Activity() {
 
     private fun refreshSettingsCatVisuals() {
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val matte = isCleanMatte()
+        val d = resources.displayMetrics.density
         for ((cat, view) in setCats) {
             val active = cat == currentSettingsCat
+            if (matte) {
+                view.background = RecsUi.focusable(
+                    normal = if (active) RecsUi.ACCENT else Color.TRANSPARENT,
+                    focused = RecsUi.ACCENT,
+                    radius = 12f * d
+                )
+                view.setTextColor(
+                    when {
+                        active -> Color.rgb(8, 17, 14)
+                        cat == SettingsCategory.DEBUG_LIMITS && !isLight -> RecsUi.ACCENT
+                        isLight -> Color.rgb(15, 23, 42)
+                        else -> Color.WHITE
+                    }
+                )
+                view.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                continue
+            }
             view.setBackgroundResource(
                 when {
                     active && isLight -> R.drawable.nav_tab_active_light_bg
@@ -876,6 +1036,7 @@ class MainActivity : Activity() {
         // Individual circular Liquid Glass PIN keys + pill readout capture live wallpaper once per lock screen open!
         val d = resources.displayMetrics.density
         for (gv in pinGlassViews) {
+            gv.background = null
             gv.enableDynamicBackground = false
             gv.backdropSource = imgPinBackdrop
             gv.material = GlassMaterial.REGULAR
@@ -890,9 +1051,17 @@ class MainActivity : Activity() {
             gv.collectFrameStats = false
             gv.setGlassTint(Color.rgb(12, 18, 30), 0.28f)
         }
+        if (isCleanMatte()) {
+            (listOf(
+                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+                glassLockPerf, glassProximityBadge, glassLockMedia,
+                glassLockActions, glassEditorDock
+            ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
+        }
     }
 
     private fun glassTierLabel(): String {
+        if (isCleanMatte()) return "MATTE"
         val api = glassNavRail.effectiveApiLevel
         return when {
             api >= 36 -> "AGSL36"
@@ -946,6 +1115,9 @@ class MainActivity : Activity() {
         idleScreensaverJob?.cancel()
         screensaverView.stop()
         liquidDropHud.cancelAndHide()
+        if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
+            webRemoteServer.stop()
+        }
         try {
             if (vvGalleryPlayer.isPlaying) vvGalleryPlayer.stopPlayback()
         } catch (_: Exception) {
@@ -1038,6 +1210,13 @@ class MainActivity : Activity() {
         if (galleryOverlay.visibility == View.VISIBLE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
                 hideGalleryOverlay()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (fileExplorerOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                navigateExplorerBackOrClose()
                 return true
             }
             return super.dispatchKeyEvent(event)
@@ -1300,7 +1479,7 @@ class MainActivity : Activity() {
             visualProvider = appVisualProvider,
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
-                    returningFromExternalApp = true
+                    if (!BuiltinApps.isBuiltin(entry.packageName)) returningFromExternalApp = true
                 } else {
                     showToast("Unable to launch ${entry.label}")
                 }
@@ -1321,7 +1500,7 @@ class MainActivity : Activity() {
             visualProvider = appVisualProvider,
             onClick = { entry ->
                 if (engine.launcher.launchApp(entry.packageName)) {
-                    returningFromExternalApp = true
+                    if (!BuiltinApps.isBuiltin(entry.packageName)) returningFromExternalApp = true
                 } else {
                     showToast("Unable to launch ${entry.label}")
                 }
@@ -1417,6 +1596,7 @@ class MainActivity : Activity() {
             renderAppsFilterBar(latestAllApps)
         }
         if (selected == HomeTab.HOME &&
+            !isCleanMatte() &&
             engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
             engine.displayPrefs.value.seriesBackdropMode == SeriesBackdropMode.DEPTH_DETACHED
         ) {
@@ -1457,6 +1637,22 @@ class MainActivity : Activity() {
                 val sleepState = engine.sleepTimer.state.value
                 val depthOn = engine.lockScreen.getConfig().depthEffectEnabled
 
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        "Interface Style",
+                        "Liquid Glass refraction vs clean flat Matte style (same as Recommendations)",
+                        engine.displayPrefs.value.interfaceStyle.label
+                    ) {
+                        engine.updateDisplayPrefs { p ->
+                            val next = if (p.interfaceStyle == InterfaceStyle.LIQUID_GLASS) {
+                                InterfaceStyle.CLEAN_MATTE
+                            } else {
+                                InterfaceStyle.LIQUID_GLASS
+                            }
+                            p.copy(interfaceStyle = next)
+                        }
+                    }
+                )
                 settingsRowsContainer.addView(
                     createSettingRow(
                         "Appearance (Dark / Light)",
@@ -2200,14 +2396,23 @@ class MainActivity : Activity() {
     private fun createSettingRow(title: String, subtitle: String, badge: String, onClick: () -> Unit): View {
         val d = resources.displayMetrics.density
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val matte = isCleanMatte()
         val titleColor = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
-        val subColor = if (isLight) Color.rgb(51, 65, 85) else Color.rgb(218, 226, 238)
+        val subColor = if (isLight) Color.rgb(51, 65, 85) else if (matte) RecsUi.MUTED else Color.rgb(218, 226, 238)
         val badgeColor = if (isLight) Color.rgb(4, 120, 87) else Color.rgb(142, 225, 198)
-        val shadowColor = if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
+        val shadowColor = if (matte) Color.TRANSPARENT else if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+            if (matte) {
+                background = RecsUi.focusable(
+                    normal = if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
+                    focused = if (isLight) Color.rgb(209, 238, 228) else Color.rgb(46, 58, 72),
+                    radius = 12f * d
+                )
+            } else {
+                setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+            }
             isClickable = true
             isFocusable = true
             setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
@@ -2703,6 +2908,7 @@ class MainActivity : Activity() {
     }
 
     private fun startHomeBackdropDrift() {
+        if (isCleanMatte()) return
         if (homeBackdropDriftJob?.isActive == true) return
         homeBackdropDriftJob = uiScope.launch {
             while (isActive) {
@@ -2833,7 +3039,8 @@ class MainActivity : Activity() {
             limits.fpsCap
         )
         val fastTag = if (engine.preRenderCache.fastModeEnabled) " · FAST" else ""
-        txtPerfHud.text = "LIVE ${p.glassTier}$fastTag · ${p.fps}fps ($hzTag) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
+        val prefix = if (isCleanMatte()) "MATTE" else "LIVE ${p.glassTier}"
+        txtPerfHud.text = "$prefix$fastTag · ${p.fps}fps ($hzTag) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
 
         val activeOpt = engine.wallpapers.getActiveOption()
         val modeTag = when {
@@ -2919,26 +3126,36 @@ class MainActivity : Activity() {
             val count = filterApps(apps, filter).size
             val active = filter == activeAppFilter
             val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+            val matte = isCleanMatte()
             val pill = TextView(this).apply {
                 text = if (filter == AppFilter.ALL) "All ($count)" else "${filter.label} ($count)"
                 textSize = 12f
                 setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(
                     when {
+                        active && matte -> Color.rgb(8, 17, 14)
                         active && isLight -> Color.WHITE
                         active -> Color.rgb(14, 16, 20)
                         isLight -> Color.rgb(15, 23, 42)
                         else -> Color.rgb(226, 232, 240)
                     }
                 )
-                setBackgroundResource(
-                    when {
-                        active && isLight -> R.drawable.nav_tab_active_light_bg
-                        active -> R.drawable.nav_tab_active_bg
-                        isLight -> R.drawable.settings_row_bg_light
-                        else -> R.drawable.settings_row_bg
-                    }
-                )
+                if (matte) {
+                    background = RecsUi.focusable(
+                        normal = if (active) RecsUi.ACCENT else if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
+                        focused = RecsUi.ACCENT,
+                        radius = 12f * d
+                    )
+                } else {
+                    setBackgroundResource(
+                        when {
+                            active && isLight -> R.drawable.nav_tab_active_light_bg
+                            active -> R.drawable.nav_tab_active_bg
+                            isLight -> R.drawable.settings_row_bg_light
+                            else -> R.drawable.settings_row_bg
+                        }
+                    )
+                }
                 isClickable = true
                 isFocusable = true
                 gravity = Gravity.CENTER
@@ -2994,19 +3211,6 @@ class MainActivity : Activity() {
                 showToast("No AirPlay/Mirroring app detected yet")
             }
         })
-        homeHdmiRow.addView(createHomeInputGlassCard("Browser", "Watch and search the web") {
-            returningFromExternalApp = true
-            startActivity(BrowserActivity.intent(this))
-        })
-        homeHdmiRow.addView(createHomeInputGlassCard("Gallery", "Local photos & videos") {
-            showGalleryOverlay()
-        })
-        homeHdmiRow.addView(createHomeInputGlassCard("Storage", "Disk usage & PIC cache") {
-            showStorageOverlay()
-        })
-        homeHdmiRow.addView(createHomeInputGlassCard("Phone Remote", "QR mobile web control") {
-            showWebRemoteOverlay()
-        })
         homeHdmiRow.addView(createHomeInputGlassCard("Lock Screen", "Depth clock & media controls") {
             engine.lockManually()
         })
@@ -3015,9 +3219,14 @@ class MainActivity : Activity() {
 
     private fun createHomeInputGlassCard(title: String, subtitle: String, onClick: () -> Unit): View {
         val d = resources.displayMetrics.density
+        val matte = isCleanMatte()
         val glass = LiquidGlassView(this).apply {
-            cornerRadius = 18f * d
-            configureLiveGlass(this, homeBackdropLayer, pressScale = 1.06f)
+            cornerRadius = if (matte) 12f * d else 18f * d
+            if (matte) {
+                applyMatteSurfaceTo(this)
+            } else {
+                configureLiveGlass(this, homeBackdropLayer, pressScale = 1.06f)
+            }
             isFocusable = true
             isClickable = true
             layoutParams = LinearLayout.LayoutParams((196 * d).toInt(), (74 * d).toInt()).apply {
@@ -3036,19 +3245,30 @@ class MainActivity : Activity() {
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
-                setShadowLayer(6f, 0f, 1.5f, if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0))
+                setShadowLayer(
+                    if (matte) 0f else 6f, 0f, if (matte) 0f else 1.5f,
+                    if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
+                )
             })
             addView(TextView(context).apply {
                 text = subtitle
-                setTextColor(if (isLight) Color.rgb(51, 65, 85) else Color.rgb(226, 232, 240))
+                setTextColor(if (isLight) Color.rgb(51, 65, 85) else if (matte) RecsUi.MUTED else Color.rgb(226, 232, 240))
                 textSize = 11f
                 maxLines = 1
-                setShadowLayer(6f, 0f, 1.5f, if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0))
+                setShadowLayer(
+                    if (matte) 0f else 6f, 0f, if (matte) 0f else 1.5f,
+                    if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
+                )
             })
         }
         glass.addView(inner)
         glass.setOnFocusChangeListener { v, focused ->
             if (focused) soundEngine.playFocus()
+            if (isCleanMatte()) {
+                val baseBg = if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54)
+                val focusBg = if (isLight) Color.rgb(209, 238, 228) else Color.rgb(46, 58, 72)
+                v.background = RecsUi.rounded(if (focused) focusBg else baseBg, 12f * d)
+            }
             FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
             glass.invalidate()
         }
@@ -3344,6 +3564,9 @@ class MainActivity : Activity() {
         idleScreensaverJob?.cancel()
         screensaverView.stop()
         liquidDropHud.cancelAndHide()
+        if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
+            webRemoteServer.stop()
+        }
         try {
             if (vvGalleryPlayer.isPlaying) vvGalleryPlayer.stopPlayback()
         } catch (_: Exception) {
@@ -3473,6 +3696,14 @@ class MainActivity : Activity() {
             }
         }
 
+        // Built-in File Explorer
+        findViewById<View>(R.id.btnCloseFiles).setOnClickListener { hideFileExplorerOverlay() }
+        findViewById<View>(R.id.btnFilesUp).setOnClickListener { navigateExplorerUp() }
+        findViewById<View>(R.id.btnFilesStorage).setOnClickListener {
+            hideFileExplorerOverlay()
+            showStorageOverlay()
+        }
+
         // On-Device Phone Web Remote
         findViewById<View>(R.id.btnCloseWebRemote).setOnClickListener { hideWebRemoteOverlay() }
         btnToggleWebRemote.setOnClickListener {
@@ -3536,6 +3767,7 @@ class MainActivity : Activity() {
         searchOverlay.visibility == View.VISIBLE ||
             storageOverlay.visibility == View.VISIBLE ||
             galleryOverlay.visibility == View.VISIBLE ||
+            fileExplorerOverlay.visibility == View.VISIBLE ||
             webRemoteOverlay.visibility == View.VISIBLE ||
             iconEditorOverlay.visibility == View.VISIBLE ||
             allShowsOverlay.visibility == View.VISIBLE ||
@@ -3783,6 +4015,10 @@ class MainActivity : Activity() {
 
     private fun hideWebRemoteOverlay() {
         soundEngine.playBack()
+        if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
+            webRemoteServer.stop()
+            showToast("Web Remote stopped (no phone connected)")
+        }
         webRemoteOverlay.animate().alpha(0f).setDuration(160).withEndAction {
             webRemoteOverlay.visibility = View.GONE
         }.start()
@@ -3790,7 +4026,11 @@ class MainActivity : Activity() {
 
     private fun refreshWebRemoteUi() {
         if (webRemoteServer.isRunning) {
-            txtRemoteStatus.text = "Running on Wi-Fi · scan QR code with your phone"
+            txtRemoteStatus.text = if (webRemoteServer.hasConnectedPhone) {
+                "Phone connected · safe to close this panel"
+            } else {
+                "Waiting for phone… (auto-stops if closed before connecting)"
+            }
             txtRemoteStatus.setTextColor(Color.rgb(142, 225, 198))
             txtRemoteUrl.text = webRemoteServer.connectUrl
             txtRemoteToken.text = "Pairing PIN: ${webRemoteServer.token}"
@@ -3885,10 +4125,159 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun launchBuiltinApp(packageName: String): Boolean = when (packageName) {
+        BuiltinApps.PKG_BROWSER -> {
+            returningFromExternalApp = true
+            startActivity(BrowserActivity.intent(this))
+            true
+        }
+        BuiltinApps.PKG_GALLERY -> {
+            showGalleryOverlay()
+            true
+        }
+        BuiltinApps.PKG_FILES -> {
+            showFileExplorerOverlay()
+            true
+        }
+        BuiltinApps.PKG_STORAGE -> {
+            showStorageOverlay()
+            true
+        }
+        BuiltinApps.PKG_REMOTE -> {
+            showWebRemoteOverlay()
+            true
+        }
+        else -> false
+    }
+
+    private fun showFileExplorerOverlay(initialDir: File? = null) {
+        val roots = FileExplorerRepository.quickRoots(this)
+        val d = resources.displayMetrics.density
+        filesRootsRow.removeAllViews()
+        for ((label, dir) in roots) {
+            filesRootsRow.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                setBackgroundResource(R.drawable.settings_row_bg)
+                isClickable = true
+                isFocusable = true
+                setPadding((14 * d).toInt(), (7 * d).toInt(), (14 * d).toInt(), (7 * d).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (8 * d).toInt() }
+                setOnClickListener {
+                    soundEngine.playClick()
+                    currentExplorerRoot = dir
+                    loadExplorerDirectory(dir)
+                }
+            })
+        }
+        val start = initialDir ?: roots.firstOrNull()?.second ?: filesDir
+        currentExplorerRoot = start
+        fileExplorerOverlay.alpha = 0f
+        fileExplorerOverlay.visibility = View.VISIBLE
+        fileExplorerOverlay.animate().alpha(1f).setDuration(200).start()
+        loadExplorerDirectory(start)
+        findViewById<View>(R.id.btnCloseFiles).requestFocus()
+    }
+
+    private fun hideFileExplorerOverlay() {
+        soundEngine.playBack()
+        fileExplorerOverlay.animate().alpha(0f).setDuration(160).withEndAction {
+            fileExplorerOverlay.visibility = View.GONE
+        }.start()
+    }
+
+    private fun navigateExplorerUp() {
+        val cur = currentExplorerDir ?: return
+        val parent = cur.parentFile ?: return
+        if (parent.exists() && parent.canRead()) {
+            loadExplorerDirectory(parent)
+        } else {
+            showToast("Reached top directory")
+        }
+    }
+
+    private fun navigateExplorerBackOrClose() {
+        val cur = currentExplorerDir
+        val root = currentExplorerRoot
+        if (cur != null && root != null && cur.absolutePath != root.absolutePath) {
+            val parent = cur.parentFile
+            if (parent != null && parent.exists() && parent.canRead()) {
+                loadExplorerDirectory(parent)
+                return
+            }
+        }
+        hideFileExplorerOverlay()
+    }
+
+    private fun loadExplorerDirectory(dir: File) {
+        currentExplorerDir = dir
+        txtFilesPath.text = dir.absolutePath
+        filesListContainer.removeAllViews()
+        uiScope.launch {
+            val entries = FileExplorerRepository.listDirectory(dir)
+            if (isDestroyed || currentExplorerDir?.absolutePath != dir.absolutePath) return@launch
+            filesListContainer.removeAllViews()
+            if (entries.isEmpty()) {
+                filesListContainer.addView(createSettingRow("Empty folder", "No readable files here", "") {})
+                return@launch
+            }
+            for (entry in entries) {
+                val sub = when (entry.kind) {
+                    ExplorerEntryKind.FOLDER -> "${entry.childCount} items"
+                    else -> "${StorageFormat.formatBytes(entry.sizeBytes)} · ${entry.kind.name.lowercase(Locale.ROOT)}"
+                }
+                val badge = when (entry.kind) {
+                    ExplorerEntryKind.FOLDER -> "Folder"
+                    ExplorerEntryKind.PHOTO -> "Photo"
+                    ExplorerEntryKind.VIDEO -> "Video"
+                    ExplorerEntryKind.APK -> "Install"
+                    ExplorerEntryKind.FILE -> "File"
+                }
+                filesListContainer.addView(createSettingRow(entry.name, sub, badge) {
+                    onExplorerEntryClicked(entry)
+                })
+            }
+        }
+    }
+
+    private fun onExplorerEntryClicked(entry: ExplorerEntry) {
+        val file = File(entry.path)
+        when (entry.kind) {
+            ExplorerEntryKind.FOLDER -> loadExplorerDirectory(file)
+            ExplorerEntryKind.PHOTO, ExplorerEntryKind.VIDEO -> {
+                val mediaType = if (entry.kind == ExplorerEntryKind.VIDEO) GalleryMediaType.VIDEO else GalleryMediaType.PHOTO
+                val gItem = GalleryItem(entry.path, entry.path, file.nameWithoutExtension, mediaType, entry.sizeBytes, entry.modifiedMs)
+                filteredGalleryItems = listOf(gItem)
+                galleryOverlay.visibility = View.VISIBLE
+                openGalleryViewer(gItem)
+            }
+            ExplorerEntryKind.APK -> {
+                try {
+                    val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    returningFromExternalApp = true
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    showToast("Unable to open installer for ${entry.name}")
+                }
+            }
+            ExplorerEntryKind.FILE -> showToast("${entry.name} (${StorageFormat.formatBytes(entry.sizeBytes)})")
+        }
+    }
+
     private fun handleRemoteBack() {
         when {
             galleryViewerOverlay.visibility == View.VISIBLE -> closeGalleryViewer()
             galleryOverlay.visibility == View.VISIBLE -> hideGalleryOverlay()
+            fileExplorerOverlay.visibility == View.VISIBLE -> navigateExplorerBackOrClose()
             storageOverlay.visibility == View.VISIBLE -> hideStorageOverlay()
             searchOverlay.visibility == View.VISIBLE -> hideSearchOverlay()
             webRemoteOverlay.visibility == View.VISIBLE -> hideWebRemoteOverlay()

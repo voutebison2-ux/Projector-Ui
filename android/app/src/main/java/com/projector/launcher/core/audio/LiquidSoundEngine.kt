@@ -36,11 +36,11 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
         lastFocusMs = now
         playAsync {
             focusPcm ?: synthesizeGlide(
-                durationMs = 18,
+                durationMs = 24,
                 startHz = 780.0,
                 endHz = 1040.0,
-                amplitude = 0.14,
-                decay = 8.5
+                amplitude = 0.58,
+                decay = 5.5
             ).also { focusPcm = it }
         }
     }
@@ -49,10 +49,10 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
         if (!enabled) return
         playAsync {
             clickPcm ?: synthesizeWaterBlip(
-                durationMs = 42,
+                durationMs = 48,
                 baseStartHz = 620.0,
                 baseEndHz = 990.0,
-                amplitude = 0.22
+                amplitude = 0.85
             ).also { clickPcm = it }
         }
     }
@@ -61,11 +61,11 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
         if (!enabled) return
         playAsync {
             backPcm ?: synthesizeGlide(
-                durationMs = 44,
+                durationMs = 50,
                 startHz = 760.0,
                 endHz = 430.0,
-                amplitude = 0.18,
-                decay = 5.8
+                amplitude = 0.72,
+                decay = 4.4
             ).also { backPcm = it }
         }
     }
@@ -105,7 +105,7 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
     private fun playPcm(pcm: ShortArray) {
         val byteLen = pcm.size * 2
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val format = AudioFormat.Builder()
@@ -122,6 +122,7 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
             .build()
         try {
             track.write(pcm, 0, pcm.size)
+            track.setVolume(AudioTrack.getMaxVolume())
             track.play()
             val sleepMs = (pcm.size * 1000L / SAMPLE_RATE) + 25L
             Thread.sleep(sleepMs)
@@ -174,7 +175,7 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
             phase1 += 2.0 * PI * freq1 / SAMPLE_RATE
             phase2 += 2.0 * PI * freq2 / SAMPLE_RATE
             val attack = if (i < 24) i / 24.0 else 1.0
-            val env = attack * exp(-6.2 * t)
+            val env = attack * exp(-4.6 * t)
             val s = 0.78 * sin(phase1) + 0.22 * sin(phase2)
             out[i] = (s * env * amplitude * Short.MAX_VALUE).toInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
@@ -183,10 +184,10 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
     }
 
     private fun synthesizeShimmerChord(): ShortArray {
-        val durationMs = 160
+        val durationMs = 190
         val samples = (SAMPLE_RATE * durationMs) / 1000
         val out = ShortArray(samples)
-        // C6, E6, G6 staggered gentle glass shimmer
+        // C6, E6, G6 staggered clear glass shimmer
         val notes = doubleArrayOf(1046.5, 1318.5, 1568.0)
         val offsets = intArrayOf(0, samples / 7, (samples * 2) / 7)
         for (i in 0 until samples) {
@@ -196,11 +197,11 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
                 if (local >= 0) {
                     val t = local.toDouble() / (samples - offsets[n])
                     val attack = if (local < 28) local / 28.0 else 1.0
-                    val env = attack * exp(-4.8 * t)
+                    val env = attack * exp(-3.6 * t)
                     sum += sin(2.0 * PI * notes[n] * local / SAMPLE_RATE) * env
                 }
             }
-            out[i] = ((sum / 3.0) * 0.26 * Short.MAX_VALUE).toInt()
+            out[i] = ((sum / 3.0) * 0.88 * Short.MAX_VALUE).toInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
         return out

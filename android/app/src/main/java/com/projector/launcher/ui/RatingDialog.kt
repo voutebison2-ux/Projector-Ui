@@ -77,6 +77,20 @@ class RatingDialog(
                 RecsUi.text(context, "$it% chance you've seen this", 15f, RecsUi.ACCENT, bold = true).apply { setPadding(0, dp(10), 0, 0) }
             )
         }
+        if (!askedAfterWatching) {
+            val similarWatched = RecsSimilarityHelper.findSimilarWatched(title, engine.log.value.ratings, max = 3)
+            if (similarWatched.isNotEmpty()) {
+                column.addView(
+                    RecsUi.text(
+                        context,
+                        "Similar to what you watched: ${similarWatched.joinToString(", ") { it.title.name }}",
+                        12.5f,
+                        Color.rgb(220, 232, 238),
+                        bold = true
+                    ).apply { setPadding(0, dp(6), 0, 0) }
+                )
+            }
+        }
         if (!askedAfterWatching && title.description.isNotBlank()) {
             column.addView(RecsUi.text(context, title.description, 13f, RecsUi.MUTED).apply {
                 maxLines = 4
@@ -132,9 +146,12 @@ class RatingDialog(
                 others.addView(RecsUi.button(context, "Remove rating") {
                     engine.update { it.removeRating(title.id) }
                     dismiss()
-                })
+                }, RecsUi.wrap(end = dp(8)))
             }
         }
+        others.addView(RecsUi.button(context, "← Back") {
+            if (askedAfterWatching) later() else dismiss()
+        })
         column.addView(others, RecsUi.wrap(top = dp(8)))
 
         val root = LinearLayout(context).apply {

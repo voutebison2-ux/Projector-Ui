@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Slate-indigo rounded badge -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M11,2 L37,2 C41.97,2 46,6.03 46,11 L46,37 C46,41.97 41.97,46 37,46 L11,46 C6.03,46 2,41.97 2,37 L2,11 C2,6.03 6.03,2 11,2 Z" />
+    <!-- Drive body -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M13,12 L35,12 C36.66,12 38,13.34 38,15 L38,33 C38,34.66 36.66,36 35,36 L13,36 C11.34,36 10,34.66 10,33 L10,15 C10,13.34 11.34,12 13,12 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8" />
+    <!-- Horizontal gauge bars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.5,18 L33.5,18 L33.5,21.5 L14.5,21.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.5,24.5 L27.5,24.5 L27.5,28 L14.5,28 Z" />
+    <!-- Status LED dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31.5,30.5 A1.8,1.8 0 1,0 31.5,34.1 A1.8,1.8 0 1,0 31.5,30.5 Z" />
+</vector>

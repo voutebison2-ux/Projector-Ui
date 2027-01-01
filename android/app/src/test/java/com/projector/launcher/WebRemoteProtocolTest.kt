@@ -49,6 +49,14 @@ class WebRemoteProtocolTest {
     }
 
     @Test
+    fun autoStopsOnlyWhenRunningWithoutConnectedPhone() {
+        assertTrue(WebRemoteProtocol.shouldAutoStopOnUiClose(isRunning = true, hasConnectedPhone = false))
+        assertFalse(WebRemoteProtocol.shouldAutoStopOnUiClose(isRunning = true, hasConnectedPhone = true))
+        assertFalse(WebRemoteProtocol.shouldAutoStopOnUiClose(isRunning = false, hasConnectedPhone = false))
+        assertFalse(WebRemoteProtocol.shouldAutoStopOnUiClose(isRunning = false, hasConnectedPhone = true))
+    }
+
+    @Test
     fun parsesTvMazeSearchResultsWithLimit() {
         val json = """
             [
