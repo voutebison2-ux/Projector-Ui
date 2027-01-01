@@ -27,6 +27,10 @@ class SelfUpdateController(private val context: Context) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
+    private val _rollbacks = MutableStateFlow<List<ReleaseInfo>>(emptyList())
+    /** Up to the last 2 older releases available on GitHub for one-tap rollback. */
+    val rollbacks: StateFlow<List<ReleaseInfo>> = _rollbacks.asStateFlow()
+
     fun getConfig(): UpdateConfig {
         val owner = prefs.getString(KEY_OWNER, null)?.takeIf { it.isNotBlank() }
             ?: BuildConfig.GITHUB_OWNER
@@ -48,10 +52,7 @@ class SelfUpdateController(private val context: Context) {
         val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        if (!hasInternet) return false
-        // Prefer validated networks, but don't block captive/emulator networks lacking validation.
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) || hasInternet
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     suspend fun checkForUpdate(
@@ -75,7 +76,7 @@ class SelfUpdateController(private val context: Context) {
         _state.value = UpdateState.Checking
 
         return withContext(Dispatchers.IO) {
-            val endpoint = "https://api.github.com/repos/${config.owner}/${config.repo}/releases/latest"
+            val endpoint = "https://api.github.com/repos/${config.owner}/${config.repo}/releases?per_page=10"
             var connection: HttpURLConnection? = null
             try {
                 connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -101,28 +102,41 @@ class SelfUpdateController(private val context: Context) {
                 prefs.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
 
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val release = GitHubReleaseParser.parseLatestRelease(body)
-                if (release == null) {
-                    val err = UpdateState.Error("Latest GitHub release has no downloadable APK asset")
+                val releases = GitHubReleaseParser.parseReleasesList(body)
+                if (releases.isEmpty()) {
+                    _rollbacks.value = emptyList()
+                    val err = UpdateState.Error("No GitHub releases with APK assets yet for ${config.owner}/${config.repo}")
                     _state.value = err
                     return@withContext err
                 }
 
                 val currentSemVer = SemVer.parse(currentVersion)
-                val remoteSemVer = SemVer.parse(release.tagName)
-                val isNewer = when {
-                    currentSemVer != null && remoteSemVer != null -> {
-                        if (!config.allowPrerelease && remoteSemVer.prerelease != null) {
-                            false
-                        } else {
-                            remoteSemVer.isNewerThan(currentSemVer)
-                        }
+                val filtered = if (config.allowPrerelease) {
+                    releases
+                } else {
+                    releases.filter { SemVer.parse(it.tagName)?.prerelease == null }
+                }.ifEmpty { releases }
+
+                // Populate up to the last 2 older releases strictly below currentVersion for rollback.
+                val olderTwo = filtered.filter { rel ->
+                    val sv = SemVer.parse(rel.tagName)
+                    if (currentSemVer != null && sv != null) {
+                        currentSemVer.isNewerThan(sv)
+                    } else {
+                        rel.version != currentVersion
                     }
-                    else -> release.version != currentVersion
+                }.take(MAX_ROLLBACK_VERSIONS)
+                _rollbacks.value = olderTwo
+
+                val latest = filtered.first()
+                val remoteSemVer = SemVer.parse(latest.tagName)
+                val isNewer = when {
+                    currentSemVer != null && remoteSemVer != null -> remoteSemVer.isNewerThan(currentSemVer)
+                    else -> latest.version != currentVersion
                 }
 
                 val result = if (isNewer) {
-                    UpdateState.Available(release)
+                    UpdateState.Available(latest)
                 } else {
                     UpdateState.UpToDate(currentVersion)
                 }
@@ -147,7 +161,6 @@ class SelfUpdateController(private val context: Context) {
 
         return withContext(Dispatchers.IO) {
             val updatesDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
-            // Keep storage compact by removing stale APKs/partials before downloading.
             updatesDir.listFiles()?.forEach { file ->
                 if (file.name.endsWith(".apk") || file.name.endsWith(".part")) {
                     file.delete()
@@ -177,7 +190,6 @@ class SelfUpdateController(private val context: Context) {
                 val totalBytes = connection.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
                 var downloaded = 0L
                 var lastProgress = -1
-
                 val digest = if (release.sha256 != null) MessageDigest.getInstance("SHA-256") else null
 
                 connection.inputStream.use { input ->
@@ -204,7 +216,7 @@ class SelfUpdateController(private val context: Context) {
                     val actualHex = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
                     if (!actualHex.equals(release.sha256, ignoreCase = true)) {
                         tempFile.delete()
-                        val err = UpdateState.Error("SHA-256 checksum mismatch; update discarded")
+                        val err = UpdateState.Error("SHA-256 checksum mismatch; package discarded")
                         _state.value = err
                         return@withContext err
                     }
@@ -254,6 +266,7 @@ class SelfUpdateController(private val context: Context) {
     }
 
     companion object {
+        const val MAX_ROLLBACK_VERSIONS = 2
         private const val PREFS_NAME = "projector_updater_prefs"
         private const val KEY_OWNER = "github_owner"
         private const val KEY_REPO = "github_repo"

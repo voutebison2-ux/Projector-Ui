@@ -1,17 +1,22 @@
 package com.projector.launcher.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -23,6 +28,7 @@ import com.projector.launcher.BuildConfig
 import com.projector.launcher.R
 import com.projector.launcher.core.AppCategory
 import com.projector.launcher.core.AppEntry
+import com.projector.launcher.core.BtDeviceItem
 import com.projector.launcher.core.LauncherState
 import com.projector.launcher.core.ProjectorEngine
 import com.projector.launcher.core.SceneBackdropState
@@ -31,7 +37,10 @@ import com.projector.launcher.core.ShowCardItem
 import com.projector.launcher.core.ShowCatalog
 import com.projector.launcher.core.WallpaperMediaType
 import com.projector.launcher.core.WallpaperOption
+import com.projector.launcher.core.WifiNetworkItem
 import com.projector.launcher.core.depth.DepthLayerCompositor
+import com.projector.launcher.core.depth.PersonPopOutDetector
+import com.projector.launcher.core.depth.PosterPopOutAnalysis
 import com.projector.launcher.core.lock.ClockAnchor
 import com.projector.launcher.core.lock.ClockColorPreset
 import com.projector.launcher.core.lock.ClockDepthMode
@@ -42,6 +51,7 @@ import com.projector.launcher.core.lock.LockScreenState
 import com.projector.launcher.core.lock.LockStage
 import com.projector.launcher.core.perf.ProcessingPriority
 import com.projector.launcher.core.sleep.SleepTimerState
+import com.projector.launcher.core.update.ReleaseInfo
 import com.projector.launcher.core.update.UpdateState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,21 +59,24 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * 3-screen PIC projector interface wired to the unified [ProjectorEngine]:
- * 1) Lock Screen (real-time depth/matte/glass + One UI & Apple AdaptiveLockClockView + editor dock)
- * 2) Numeric PIN Unlock (live frosted backdrop + 3x3+0 circular pad, default 1111)
- * 3) PIC Home (v0.00.001 bar, clock, 5-tab segmented pill bar, ranked portrait poster rail)
+ * 3-screen PIC projector interface wired to [ProjectorEngine]:
+ * 1) Lock Screen (real-time depth/matte/glass + flowing water clock transitions + One UI Stretch)
+ * 2) Numeric PIN Unlock (live optical liquid glass backdrop + energetic circular pad, default 1111)
+ * 3) PIC Home (v0.01.000, wide live TVMaze backdrops, person-aware multi-subject 3D pop-out cards,
+ *    100% in-app Wi-Fi / Bluetooth / Audio / Updates & 2-version rollback hub)
  */
 class MainActivity : Activity() {
 
     private enum class HomeTab { HOME, TV, APPS, HDMI, SETTINGS }
     private enum class EditorTab { IMAGE, DEPTH, POSITION, STYLE }
+    private enum class SettingsTab { GENERAL, WIFI, BLUETOOTH, UPDATES }
 
     private lateinit var engine: ProjectorEngine
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -75,6 +88,15 @@ class MainActivity : Activity() {
     private lateinit var txtSystemDiag: TextView
     private lateinit var txtHeroSeriesInfo: TextView
     private lateinit var txtWallpaperCount: TextView
+    private lateinit var txtWifiSummary: TextView
+    private lateinit var txtBtSummary: TextView
+    private lateinit var txtUpdateSummary: TextView
+    private lateinit var txtSelectedSsid: TextView
+    private lateinit var etWifiPassword: EditText
+    private lateinit var wifiConnectBar: View
+    private lateinit var wifiListContainer: LinearLayout
+    private lateinit var btListContainer: LinearLayout
+    private lateinit var rollbackListContainer: LinearLayout
     private lateinit var imgHomeBackdrop: ImageView
     private lateinit var btnSleep: TextView
     private lateinit var btnDimmer: TextView
@@ -85,6 +107,8 @@ class MainActivity : Activity() {
     private lateinit var panes: Map<HomeTab, View>
     private lateinit var edTabs: Map<EditorTab, TextView>
     private lateinit var edPanes: Map<EditorTab, View>
+    private lateinit var setTabs: Map<SettingsTab, TextView>
+    private lateinit var setPanes: Map<SettingsTab, View>
 
     private lateinit var lockClockOverlay: View
     private lateinit var lockPinOverlay: View
@@ -115,9 +139,11 @@ class MainActivity : Activity() {
     private lateinit var wallpaperAdapter: WallpaperAdapter
 
     private val posterBitmaps = mutableMapOf<String, Bitmap>()
+    private val popOutAnalyses = mutableMapOf<String, PosterPopOutAnalysis>()
     private val wallpaperThumbs = mutableMapOf<String, Bitmap>()
     private var depthPreviewBitmap: Bitmap? = null
     private var activeBackdropQuery: String? = null
+    private var selectedWifiSsid: String? = null
     private var currentTab: HomeTab = HomeTab.HOME
     private var parallaxX = 0f
     private var parallaxY = 0f
@@ -136,6 +162,15 @@ class MainActivity : Activity() {
         txtSystemDiag = findViewById(R.id.txtSystemDiag)
         txtHeroSeriesInfo = findViewById(R.id.txtHeroSeriesInfo)
         txtWallpaperCount = findViewById(R.id.txtWallpaperCount)
+        txtWifiSummary = findViewById(R.id.txtWifiSummary)
+        txtBtSummary = findViewById(R.id.txtBtSummary)
+        txtUpdateSummary = findViewById(R.id.txtUpdateSummary)
+        txtSelectedSsid = findViewById(R.id.txtSelectedSsid)
+        etWifiPassword = findViewById(R.id.etWifiPassword)
+        wifiConnectBar = findViewById(R.id.wifiConnectBar)
+        wifiListContainer = findViewById(R.id.wifiListContainer)
+        btListContainer = findViewById(R.id.btListContainer)
+        rollbackListContainer = findViewById(R.id.rollbackListContainer)
         imgHomeBackdrop = findViewById(R.id.imgHomeBackdrop)
         btnSleep = findViewById(R.id.btnSleep)
         btnDimmer = findViewById(R.id.btnDimmer)
@@ -166,6 +201,7 @@ class MainActivity : Activity() {
         dimOverlay = findViewById(R.id.dimOverlay)
 
         txtVersion.text = "v${BuildConfig.VERSION_NAME}"
+        txtUpdateSummary.text = "PIC v${BuildConfig.VERSION_NAME} (Big.Release.Fix)"
 
         navTabs = mapOf(
             HomeTab.HOME to findViewById(R.id.navHome),
@@ -193,6 +229,18 @@ class MainActivity : Activity() {
             EditorTab.POSITION to findViewById(R.id.edPanePosition),
             EditorTab.STYLE to findViewById(R.id.edPaneStyle)
         )
+        setTabs = mapOf(
+            SettingsTab.GENERAL to findViewById(R.id.setTabGeneral),
+            SettingsTab.WIFI to findViewById(R.id.setTabWifi),
+            SettingsTab.BLUETOOTH to findViewById(R.id.setTabBluetooth),
+            SettingsTab.UPDATES to findViewById(R.id.setTabUpdates)
+        )
+        setPanes = mapOf(
+            SettingsTab.GENERAL to findViewById(R.id.setPaneGeneral),
+            SettingsTab.WIFI to findViewById(R.id.setPaneWifi),
+            SettingsTab.BLUETOOTH to findViewById(R.id.setPaneBluetooth),
+            SettingsTab.UPDATES to findViewById(R.id.setPaneUpdates)
+        )
 
         setupRecyclerViews()
         wireNavTabs()
@@ -204,6 +252,7 @@ class MainActivity : Activity() {
         engine.lockScreen.lockNow()
         selectTab(HomeTab.HOME)
         selectEditorTab(EditorTab.IMAGE)
+        selectSettingsTab(SettingsTab.GENERAL)
         updateThresholdLabel(engine.wallpapers.getDepthThreshold())
 
         uiScope.launch { engine.launcher.state.collectLatest { renderLauncher(it) } }
@@ -214,6 +263,11 @@ class MainActivity : Activity() {
         uiScope.launch { engine.nightDimAlpha.collectLatest { renderDimOverlay(it) } }
         uiScope.launch { engine.depthPreviewEnabled.collectLatest { renderDepthPreviewToggle(it) } }
         uiScope.launch { engine.wallpapersVersion.collectLatest { refreshWallpaperList() } }
+        uiScope.launch { engine.networkBt.wifiSummary.collectLatest { txtWifiSummary.text = it } }
+        uiScope.launch { engine.networkBt.wifiNetworks.collectLatest { renderWifiList(it) } }
+        uiScope.launch { engine.networkBt.btStatus.collectLatest { txtBtSummary.text = it } }
+        uiScope.launch { engine.networkBt.btDevices.collectLatest { renderBtList(it) } }
+        uiScope.launch { engine.updater.rollbacks.collectLatest { renderRollbacks(it) } }
     }
 
     override fun onStart() {
@@ -370,9 +424,7 @@ class MainActivity : Activity() {
                 val basePoster = cachedPoster ?: posterBitmaps.getOrPut(item.id) {
                     ShowCatalog.createPlaceholderBitmap(item)
                 }
-                val cutoutKey = "tvmaze_cutout:${item.id}"
-                val cachedCutout = engine.posterPipeline.getCached(cutoutKey)?.foregroundCutout
-                cardView.setArtwork(basePoster, cachedCutout)
+                cardView.setPoster(basePoster, popOutAnalyses[item.id])
 
                 val cachedInfo = engine.seriesArtwork.getCachedInfo(item.query)
                 if (cachedInfo != null) {
@@ -380,7 +432,7 @@ class MainActivity : Activity() {
                     metaView.text = listOfNotNull(cachedInfo.year, cachedInfo.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
                 }
 
-                // Fetch live poster + wide backdrop on-demand from TVMaze (ZERO pre-downloaded files).
+                // Fetch live poster + wide backdrop on-demand from TVMaze (ZERO pre-downloads).
                 uiScope.launch {
                     val info = engine.seriesArtwork.fetchInfo(item.query) ?: return@launch
                     if (isDestroyed || cardView.tag != item.id) return@launch
@@ -392,22 +444,28 @@ class MainActivity : Activity() {
                     if (posterUrl != null) {
                         val realPoster = engine.seriesArtwork.fetchPoster(item.query, posterUrl)
                         if (realPoster != null && !isDestroyed && cardView.tag == item.id) {
-                            cardView.setArtwork(realPoster, null)
-                            engine.posterPipeline.requestPopOut(
-                                id = cutoutKey,
-                                source = realPoster,
-                                priority = if (item.rank <= 3) ProcessingPriority.VISIBLE else ProcessingPriority.PREFETCH,
-                                threshold = 0.44f,
-                                feather = 0.10f
-                            ) { assets ->
-                                if (!isDestroyed && cardView.tag == item.id) {
-                                    cardView.setArtwork(realPoster, assets.foregroundCutout)
+                            cardView.setPoster(realPoster, popOutAnalyses[item.id])
+                            if (!popOutAnalyses.containsKey(item.id)) {
+                                // Run person-aware multi-subject analysis cleanly off main thread.
+                                engine.scheduler.enqueue(
+                                    key = "person_popout:${item.id}",
+                                    priority = if (item.rank <= 3) ProcessingPriority.VISIBLE else ProcessingPriority.PREFETCH
+                                ) {
+                                    val depth = engine.depthCache.get("v3:${item.id}") ?: engine.depthEstimator.estimate(realPoster).also {
+                                        engine.depthCache.put("v3:${item.id}", it)
+                                    }
+                                    val analysis = PersonPopOutDetector.analyze(realPoster, depth, threshold = 0.44f)
+                                    withContext(Dispatchers.Main) {
+                                        popOutAnalyses[item.id] = analysis
+                                        if (!isDestroyed && cardView.tag == item.id) {
+                                            cardView.setPoster(realPoster, analysis)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Load wide background cover immediately for the #1 show on startup.
                     if (item.rank == 1 && activeBackdropQuery == null) {
                         loadSeriesBackdrop(item)
                     }
@@ -476,7 +534,19 @@ class MainActivity : Activity() {
 
     private fun wireNavTabs() {
         for ((tab, view) in navTabs) {
-            view.setOnClickListener { selectTab(tab) }
+            view.setOnClickListener {
+                FluidViewPhysics.kickEnergy(view, 0.7f)
+                selectTab(tab)
+            }
+            view.setOnFocusChangeListener { v, focused ->
+                FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+            }
+        }
+        for ((tab, view) in setTabs) {
+            view.setOnClickListener {
+                FluidViewPhysics.kickEnergy(view, 0.7f)
+                selectSettingsTab(tab)
+            }
         }
     }
 
@@ -486,7 +556,31 @@ class MainActivity : Activity() {
             val active = tab == selected
             view.setBackgroundResource(if (active) R.drawable.nav_tab_active_bg else R.drawable.nav_tab_idle_bg)
             view.setTextColor(if (active) Color.rgb(14, 16, 20) else Color.rgb(226, 232, 240))
-            panes[tab]?.visibility = if (active) View.VISIBLE else View.GONE
+            val pane = panes[tab]
+            if (active && pane != null && pane.visibility != View.VISIBLE) {
+                pane.alpha = 0f
+                pane.translationY = 14f
+                pane.visibility = View.VISIBLE
+                pane.animate().alpha(1f).translationY(0f).setDuration(220).start()
+            } else if (!active) {
+                pane?.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun selectSettingsTab(selected: SettingsTab) {
+        for ((tab, view) in setTabs) {
+            val active = tab == selected
+            view.setBackgroundResource(if (active) R.drawable.nav_tab_active_bg else R.drawable.nav_tab_idle_bg)
+            view.setTextColor(if (active) Color.rgb(14, 16, 20) else Color.rgb(226, 232, 240))
+            setPanes[tab]?.visibility = if (active) View.VISIBLE else View.GONE
+        }
+        if (selected == SettingsTab.WIFI) {
+            requestNetworkBtPermissionsIfNeeded()
+            engine.networkBt.refreshWifiResults()
+        } else if (selected == SettingsTab.BLUETOOTH) {
+            requestNetworkBtPermissionsIfNeeded()
+            engine.networkBt.refreshBluetooth()
         }
     }
 
@@ -499,52 +593,115 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestNetworkBtPermissionsIfNeeded() {
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }
+        if (needed.isNotEmpty()) {
+            requestPermissions(needed.toTypedArray(), REQ_NET_BT_PERMS)
+        }
+    }
+
     private fun wireSettingsAndTvActions() {
         findViewById<View>(R.id.btnTvMirror).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             if (!engine.launcher.launchMirroring()) {
                 showToast("No AirPlay/Mirroring app detected (configure after projector audit)")
             }
         }
         findViewById<View>(R.id.btnTvHdmi).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             selectTab(HomeTab.HDMI)
         }
 
+        // General tab (100% in-app)
         findViewById<View>(R.id.btnLock).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             engine.loadActiveWallpaper(forceReload = false)
             engine.lockScreen.lockNow()
         }
         findViewById<View>(R.id.btnChooseWallpaper).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             engine.lockScreen.lockNow()
             showLockEditor()
         }
         btnTogglePin.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             val enabled = engine.lockScreen.toggleNumericPinDefault()
             showToast(if (enabled) "PIN Lock enabled (1111)" else "PIN Lock disabled")
         }
         btnDimmer.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             val alpha = engine.cycleNightDim()
             val pct = (alpha * 100f).roundToInt()
             showToast(if (pct == 0) "Night Dim: Off" else "Night Dim: $pct%")
         }
         btnSleep.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             val next = engine.sleepTimer.cyclePreset()
             showToast(if (next == 0) "Sleep Timer: Off" else "Sleep Timer: ${next}m")
         }
-
-        findViewById<View>(R.id.btnWifi).setOnClickListener {
-            openSettingsOrToast(SettingsTarget.WIFI, "Wi-Fi settings")
+        findViewById<View>(R.id.btnVolDown).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
+            engine.launcher.refreshStatusOnly()
         }
-        findViewById<View>(R.id.btnBluetooth).setOnClickListener {
-            openSettingsOrToast(SettingsTarget.BLUETOOTH, "Bluetooth settings")
+        findViewById<View>(R.id.btnVolUp).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
+            engine.launcher.refreshStatusOnly()
+        }
+        findViewById<View>(R.id.btnVolMute).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            engine.launcher.systemController.toggleMute()
+            engine.launcher.refreshStatusOnly()
         }
         findViewById<View>(R.id.btnDisplay).setOnClickListener {
-            openSettingsOrToast(SettingsTarget.DISPLAY_KEYSTONE, "Display / Keystone settings")
+            openSettingsOrToast(SettingsTarget.DISPLAY_KEYSTONE, "Hardware keystone settings")
+        }
+
+        // In-app Wi-Fi tab
+        findViewById<View>(R.id.btnScanWifi).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            requestNetworkBtPermissionsIfNeeded()
+            showToast(engine.networkBt.scanWifi())
+        }
+        findViewById<View>(R.id.btnConnectWifi).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            val ssid = selectedWifiSsid ?: return@setOnClickListener
+            val pwd = etWifiPassword.text?.toString().orEmpty()
+            showToast(engine.networkBt.connectWifi(ssid, pwd))
+            wifiConnectBar.visibility = View.GONE
+            etWifiPassword.setText("")
+        }
+
+        // In-app Bluetooth tab
+        findViewById<View>(R.id.btnToggleBt).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            showToast(engine.networkBt.toggleBluetooth())
+        }
+        findViewById<View>(R.id.btnScanBt).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            requestNetworkBtPermissionsIfNeeded()
+            showToast(engine.networkBt.startBtScan())
+        }
+
+        // In-app Updates & 2-version rollback tab
+        findViewById<View>(R.id.btnUpdate).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
+            runUpdateCheck()
         }
         findViewById<View>(R.id.btnSettings).setOnClickListener {
-            openSettingsOrToast(SettingsTarget.SYSTEM, "System settings")
-        }
-        findViewById<View>(R.id.btnUpdate).setOnClickListener {
-            runUpdateCheck()
+            openSettingsOrToast(SettingsTarget.SYSTEM, "System Settings")
         }
     }
 
@@ -562,9 +719,11 @@ class MainActivity : Activity() {
         }
 
         findViewById<View>(R.id.btnLockPickImage).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             showLockEditor()
         }
         btnLockDepthPreview.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             engine.toggleDepthPreview()
         }
 
@@ -577,30 +736,34 @@ class MainActivity : Activity() {
             R.id.key5 to 5, R.id.key6 to 6, R.id.key7 to 7, R.id.key8 to 8, R.id.key9 to 9
         )
         for ((id, digit) in digitIds) {
-            findViewById<View>(id).setOnClickListener {
+            findViewById<View>(id).setOnClickListener { v ->
+                FluidViewPhysics.kickEnergy(v, 1.15f)
                 engine.lockScreen.onDigit(digit)
             }
         }
-        findViewById<View>(R.id.keyBack).setOnClickListener {
+        findViewById<View>(R.id.keyBack).setOnClickListener { v ->
+            FluidViewPhysics.kickEnergy(v)
             engine.lockScreen.returnToClock()
         }
-        findViewById<View>(R.id.keyDel).setOnClickListener {
+        findViewById<View>(R.id.keyDel).setOnClickListener { v ->
+            FluidViewPhysics.kickEnergy(v)
             engine.lockScreen.onBackspace()
         }
     }
 
     private fun wireLockEditor() {
         for ((tab, view) in edTabs) {
-            view.setOnClickListener { selectEditorTab(tab) }
+            view.setOnClickListener {
+                FluidViewPhysics.kickEnergy(view, 0.7f)
+                selectEditorTab(tab)
+            }
         }
         findViewById<View>(R.id.btnWallpaperDone).setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             hideLockEditor()
         }
 
-        // Image tab.
-        findViewById<View>(R.id.btnBrowseGallery).setOnClickListener {
-            openSystemImagePicker()
-        }
+        findViewById<View>(R.id.btnBrowseGallery).setOnClickListener { openSystemImagePicker() }
         findViewById<View>(R.id.btnRotateWallpaper).setOnClickListener {
             val deg = engine.rotateActiveWallpaper()
             wallpaperThumbs.clear()
@@ -608,29 +771,22 @@ class MainActivity : Activity() {
             showToast("Rotated to $deg°")
         }
 
-        // Depth tab.
         btnClockDepthMode.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it)
             engine.updateClockStyle { s ->
                 val modes = ClockDepthMode.entries
                 s.copy(depthMode = modes[(modes.indexOf(s.depthMode) + 1) % modes.size])
             }
         }
-        findViewById<View>(R.id.btnDepthMinus).setOnClickListener {
-            updateThresholdLabel(engine.adjustDepthThreshold(-0.05f))
-        }
-        findViewById<View>(R.id.btnDepthPlus).setOnClickListener {
-            updateThresholdLabel(engine.adjustDepthThreshold(+0.05f))
-        }
-        btnModalDepthPreview.setOnClickListener {
-            engine.toggleDepthPreview()
-        }
+        findViewById<View>(R.id.btnDepthMinus).setOnClickListener { updateThresholdLabel(engine.adjustDepthThreshold(-0.05f)) }
+        findViewById<View>(R.id.btnDepthPlus).setOnClickListener { updateThresholdLabel(engine.adjustDepthThreshold(+0.05f)) }
+        btnModalDepthPreview.setOnClickListener { engine.toggleDepthPreview() }
         btnToggleParallax.setOnClickListener {
             val next = !engine.lockScreen.getConfig().parallaxEnabled
             engine.lockScreen.setParallaxEnabled(next)
             btnToggleParallax.text = if (next) "Parallax: On" else "Parallax: Off"
         }
 
-        // Position tab.
         btnClockAnchor.setOnClickListener {
             engine.updateClockStyle { s ->
                 val anchors = ClockAnchor.entries
@@ -653,7 +809,6 @@ class MainActivity : Activity() {
             engine.updateClockStyle { s -> s.copy(anchor = ClockAnchor.TOP_CENTER, offsetXNorm = 0f, offsetYNorm = 0f, scale = 1.0f) }
         }
 
-        // Style tab.
         btnClockLayout.setOnClickListener {
             engine.updateClockStyle { s ->
                 val next = if (s.layout == ClockLayout.HORIZONTAL) ClockLayout.STACKED else ClockLayout.HORIZONTAL
@@ -683,17 +838,79 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun renderWifiList(items: List<WifiNetworkItem>) {
+        wifiListContainer.removeAllViews()
+        if (items.isEmpty()) {
+            wifiListContainer.addView(createActionRow("No scan results yet — tap Scan Networks") {
+                requestNetworkBtPermissionsIfNeeded()
+                showToast(engine.networkBt.scanWifi())
+            })
+            return
+        }
+        for (item in items) {
+            val lockTag = if (item.secured) "🔒 " else ""
+            val activeTag = if (item.connected) "  ·  Connected" else ""
+            wifiListContainer.addView(createActionRow("$lockTag${item.ssid}  (${item.levelPercent}%)$activeTag") {
+                if (item.secured && !item.connected) {
+                    selectedWifiSsid = item.ssid
+                    txtSelectedSsid.text = item.ssid
+                    wifiConnectBar.visibility = View.VISIBLE
+                    etWifiPassword.requestFocus()
+                } else {
+                    showToast(engine.networkBt.connectWifi(item.ssid, ""))
+                }
+            })
+        }
+    }
+
+    private fun renderBtList(items: List<BtDeviceItem>) {
+        btListContainer.removeAllViews()
+        if (items.isEmpty()) {
+            btListContainer.addView(createActionRow("No Bluetooth devices found — tap Scan Devices") {
+                requestNetworkBtPermissionsIfNeeded()
+                showToast(engine.networkBt.startBtScan())
+            })
+            return
+        }
+        for (item in items) {
+            btListContainer.addView(createActionRow("${item.name}  ·  ${item.typeLabel}  (${item.address})") {
+                showToast(engine.networkBt.pairDevice(item.address))
+            })
+        }
+    }
+
+    private fun renderRollbacks(releases: List<ReleaseInfo>) {
+        rollbackListContainer.removeAllViews()
+        if (releases.isEmpty()) {
+            rollbackListContainer.addView(createActionRow("No previous versions found yet — check for updates first") {
+                runUpdateCheck()
+            })
+            return
+        }
+        for (rel in releases) {
+            val sizeMb = String.format(Locale.ROOT, "%.2f MB", rel.apkSizeBytes / (1024f * 1024f))
+            rollbackListContainer.addView(createActionRow("Rollback to ${rel.tagName}  ·  ${rel.title}  ($sizeMb)") {
+                installRelease(rel, isRollback = true)
+            })
+        }
+    }
+
     private fun showLockEditor() {
         refreshWallpaperList()
+        wallpaperOverlay.alpha = 0f
+        wallpaperOverlay.translationY = 42f
         wallpaperOverlay.visibility = View.VISIBLE
+        wallpaperOverlay.animate().alpha(1f).translationY(0f).setDuration(240).start()
         edTabs[EditorTab.IMAGE]?.requestFocus()
     }
 
     private fun hideLockEditor() {
-        wallpaperOverlay.visibility = View.GONE
-        if (engine.lockScreen.state.value.stage == LockStage.CLOCK) {
-            lockClockOverlay.requestFocus()
-        }
+        wallpaperOverlay.animate().alpha(0f).translationY(36f).setDuration(180).withEndAction {
+            wallpaperOverlay.visibility = View.GONE
+            if (engine.lockScreen.state.value.stage == LockStage.CLOCK) {
+                lockClockOverlay.requestFocus()
+            }
+        }.start()
     }
 
     private fun refreshWallpaperList() {
@@ -724,9 +941,9 @@ class MainActivity : Activity() {
             if (isDestroyed || activeBackdropQuery != item.query) return@launch
 
             imgHomeBackdrop.animate().cancel()
-            imgHomeBackdrop.alpha = 0.15f
+            imgHomeBackdrop.alpha = 0.16f
             imgHomeBackdrop.setImageBitmap(backdrop)
-            imgHomeBackdrop.animate().alpha(0.62f).setDuration(320).start()
+            imgHomeBackdrop.animate().alpha(0.62f).setDuration(380).start()
         }
     }
 
@@ -738,22 +955,14 @@ class MainActivity : Activity() {
     private fun openSystemImagePicker() {
         val openDoc = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
-        }
-        val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
         }
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(openDoc, REQ_PICK_IMAGE)
         } catch (_: ActivityNotFoundException) {
-            try {
-                @Suppress("DEPRECATION")
-                startActivityForResult(getContent, REQ_PICK_IMAGE)
-            } catch (_: ActivityNotFoundException) {
-                showToast("No file picker on this TV — use tools\\push-wallpaper.ps1 <image>")
-            }
+            showToast("No file picker on this TV — use tools\\push-wallpaper.ps1 <file>")
         }
     }
 
@@ -765,7 +974,7 @@ class MainActivity : Activity() {
         if (matchingApp != null && engine.launcher.launchApp(matchingApp.packageName)) {
             return
         }
-        showToast("Opening ${item.title} (${item.meta}) — connect streaming app on projector")
+        showToast("Opening ${item.title} (${item.meta})")
     }
 
     private fun runUpdateCheck() {
@@ -774,21 +983,34 @@ class MainActivity : Activity() {
             when (val result = engine.updater.checkForUpdate(force = true)) {
                 is UpdateState.NotConfigured -> showToast("GitHub repo not configured yet")
                 is UpdateState.Offline -> showToast("No internet connection")
-                is UpdateState.UpToDate -> showToast("Up to date (v${result.currentVersion})")
-                is UpdateState.Available -> {
-                    showToast("Downloading ${result.release.tagName}…")
-                    when (val dl = engine.updater.downloadUpdate(result.release)) {
-                        is UpdateState.ReadyToInstall -> {
-                            if (!engine.updater.installUpdate(dl.apkFile)) {
-                                showToast("Downloaded ${dl.release.apkName}, unable to launch installer")
-                            }
-                        }
-                        is UpdateState.Error -> showToast("Download error: ${dl.message}")
-                        is UpdateState.Offline -> showToast("Lost connection during download")
-                        else -> Unit
+                is UpdateState.UpToDate -> {
+                    txtUpdateSummary.text = "Up to date · PIC v${result.currentVersion}"
+                    showToast("Up to date (v${result.currentVersion})")
+                }
+                is UpdateState.Available -> installRelease(result.release, isRollback = false)
+                is UpdateState.Error -> {
+                    txtUpdateSummary.text = result.message
+                    showToast(result.message)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun installRelease(release: ReleaseInfo, isRollback: Boolean) {
+        uiScope.launch {
+            val actionLabel = if (isRollback) "Rolling back to" else "Downloading"
+            showToast("$actionLabel ${release.tagName}…")
+            when (val dl = engine.updater.downloadUpdate(release)) {
+                is UpdateState.ReadyToInstall -> {
+                    if (!engine.updater.installUpdate(dl.apkFile)) {
+                        showToast("Downloaded ${release.apkName} — unable to open installer")
+                    } else if (isRollback) {
+                        showToast("Android may ask to confirm downgrade to ${release.tagName}")
                     }
                 }
-                is UpdateState.Error -> showToast(result.message)
+                is UpdateState.Error -> showToast("Download error: ${dl.message}")
+                is UpdateState.Offline -> showToast("Lost connection during download")
                 else -> Unit
             }
         }
@@ -811,7 +1033,7 @@ class MainActivity : Activity() {
         txtStatus.text = "$wifiLabel  ·  $btLabel  ·  Vol: ${status.volumePercent}%$sleepPart"
 
         val (usedMb, totalMb) = engine.launcher.systemController.readMemorySummary()
-        txtSystemDiag.text = "PIC v${BuildConfig.VERSION_NAME}  ·  RAM: ${usedMb}/${totalMb} MB  ·  Apps: ${state.apps.size}"
+        txtSystemDiag.text = "PIC v${BuildConfig.VERSION_NAME} (Big.Release.Fix)  ·  RAM: ${usedMb}/${totalMb} MB  ·  Apps: ${state.apps.size}"
 
         txtAppsHeader.text = "installed apps (${state.apps.size}) · long-press to pin"
         appsAdapter.submitList(state.apps)
@@ -857,18 +1079,21 @@ class MainActivity : Activity() {
         return TextView(this).apply {
             this.text = text
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 14f
             setBackgroundResource(R.drawable.tv_focus_bg)
             isFocusable = true
             isClickable = true
-            setPadding((22 * density).toInt(), (16 * density).toInt(), (22 * density).toInt(), (16 * density).toInt())
+            setPadding((20 * density).toInt(), (14 * density).toInt(), (20 * density).toInt(), (14 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = (10 * density).toInt()
+                bottomMargin = (8 * density).toInt()
             }
-            setOnClickListener { onClick() }
+            setOnClickListener { v ->
+                FluidViewPhysics.kickEnergy(v, 0.6f)
+                onClick()
+            }
         }
     }
 
@@ -891,7 +1116,6 @@ class MainActivity : Activity() {
         animatedLockWallpaper.setWallpaper(if (isAnimated) activeOpt else null)
         animatedLockWallpaper.setActive(isAnimated && engine.lockScreen.state.value.stage == LockStage.CLOCK)
 
-        // When an animated/video/live wallpaper plays underneath, don't paint a static opaque background over it.
         depthLockView.setLayers(if (isAnimated) null else scene.wallpaper, scene.foregroundCutout)
         adaptiveClockView.depthMap = scene.depthMap
         adaptiveClockView.depthThreshold = scene.depthThreshold
@@ -1029,6 +1253,11 @@ class MainActivity : Activity() {
         depthPreviewBitmap?.takeIf { !it.isRecycled }?.recycle()
         posterBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
         posterBitmaps.clear()
+        popOutAnalyses.values.forEach { a ->
+            a.personCutouts.forEach { if (!it.isRecycled) it.recycle() }
+            a.darkenedBase?.takeIf { !it.isRecycled }?.recycle()
+        }
+        popOutAnalyses.clear()
         wallpaperThumbs.values.forEach { if (!it.isRecycled) it.recycle() }
         wallpaperThumbs.clear()
         super.onDestroy()
@@ -1069,7 +1298,13 @@ class MainActivity : Activity() {
             ) {
                 txtLabel.text = option.label
                 imgThumb.setImageBitmap(thumbProvider(option))
-                itemView.setOnClickListener { onClick(option) }
+                itemView.setOnFocusChangeListener { v, focused ->
+                    FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+                }
+                itemView.setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 0.8f)
+                    onClick(option)
+                }
             }
         }
     }
@@ -1112,11 +1347,11 @@ class MainActivity : Activity() {
                 bindCard(item, popOutPosterView, txtShowTitle, txtShowMeta)
 
                 cardPoster.setOnFocusChangeListener { v, focused ->
-                    val scale = if (focused) 1.06f else 1.0f
-                    v.animate().scaleX(scale).scaleY(scale).setDuration(160).start()
+                    FluidViewPhysics.springScale(v, if (focused) 1.07f else 1.0f, if (focused) 0.8f else 0f)
+                    FluidViewPhysics.springTilt(v, if (focused) 3.5f else 0f, if (focused) -4.5f else 0f)
                     popOutPosterView.setFocusedPop(focused)
                     if (focused) {
-                        popOutPosterView.setParallaxInput(0.35f, -0.25f)
+                        popOutPosterView.setParallaxInput(0.32f, -0.22f)
                         onFocused(item)
                     }
                 }
@@ -1124,14 +1359,19 @@ class MainActivity : Activity() {
                     if (event.action == MotionEvent.ACTION_HOVER_MOVE && v.width > 0 && v.height > 0) {
                         val nx = ((event.x / v.width) - 0.5f) * 2f
                         val ny = ((event.y / v.height) - 0.5f) * 2f
+                        FluidViewPhysics.springTilt(v, -ny * 7f, nx * 8f)
                         popOutPosterView.setFocusedPop(true)
                         popOutPosterView.setParallaxInput(nx, ny)
                     } else if (event.action == MotionEvent.ACTION_HOVER_EXIT && !v.isFocused) {
+                        FluidViewPhysics.springTilt(v, 0f, 0f)
                         popOutPosterView.setFocusedPop(false)
                     }
                     false
                 }
-                cardPoster.setOnClickListener { onClick(item) }
+                cardPoster.setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 1.0f)
+                    onClick(item)
+                }
             }
         }
     }
@@ -1182,7 +1422,13 @@ class MainActivity : Activity() {
                     imgIcon.setImageDrawable(null)
                     imgIcon.visibility = View.INVISIBLE
                 }
-                itemView.setOnClickListener { onClick(entry) }
+                itemView.setOnFocusChangeListener { v, focused ->
+                    FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+                }
+                itemView.setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 0.8f)
+                    onClick(entry)
+                }
                 itemView.setOnLongClickListener {
                     onLongClick(entry)
                     true
@@ -1194,5 +1440,6 @@ class MainActivity : Activity() {
     companion object {
         private const val GRID_COLUMNS = 5
         private const val REQ_PICK_IMAGE = 1001
+        private const val REQ_NET_BT_PERMS = 1002
     }
 }

@@ -5,16 +5,17 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.widget.FrameLayout
-import kotlin.math.abs
+import com.projector.launcher.core.anim.FluidSpring
 import kotlin.math.max
 
 /**
- * Zero-allocation 60fps container supporting BOTH:
- * 1) iOS-style lock screen depth layering (child views such as the clock sit between
- *    the background wallpaper and the foreground subject cutout).
- * 2) 3D parallax shifting for wallpapers and movie posters.
+ * Water-smooth depth-layered container driven by [FluidSpring.WATER]:
+ * - Smoothly cross-fades the foreground cutout whenever `depthEffectEnabled` toggles
+ *   (`Behind <-> Front/Stretch`) or a new wallpaper matte finishes computing.
+ * - Zero-allocation parallax rendering with physical mass & fluid inertia.
  */
 class ParallaxDepthView @JvmOverloads constructor(
     context: Context,
@@ -25,16 +26,18 @@ class ParallaxDepthView @JvmOverloads constructor(
     private var backgroundBitmap: Bitmap? = null
     private var foregroundBitmap: Bitmap? = null
 
-    private var targetNormX = 0f
-    private var targetNormY = 0f
-    private var currentNormX = 0f
-    private var currentNormY = 0f
+    private val nxSpring = FluidSpring.water(0f)
+    private val nySpring = FluidSpring.water(0f)
+    private val cutoutAlphaSpring = FluidSpring.water(1f)
+    private var lastFrameMs = 0L
 
     var depthEffectEnabled: Boolean = true
         set(value) {
             if (field != value) {
                 field = value
-                invalidate()
+                cutoutAlphaSpring.target = if (value) 1f else 0f
+                lastFrameMs = SystemClock.uptimeMillis()
+                postInvalidateOnAnimation()
             }
         }
 
@@ -56,70 +59,78 @@ class ParallaxDepthView @JvmOverloads constructor(
     }
 
     fun setLayers(background: Bitmap?, foreground: Bitmap?) {
-        if (backgroundBitmap === background && foregroundBitmap === foreground) return
+        val fgChanged = foregroundBitmap !== foreground
         backgroundBitmap = background
-        foregroundBitmap = foreground
-        invalidate()
+        if (fgChanged) {
+            val hadNone = foregroundBitmap == null && foreground != null
+            foregroundBitmap = foreground
+            if (hadNone && depthEffectEnabled) {
+                cutoutAlphaSpring.snapTo(0f)
+                cutoutAlphaSpring.target = 1f
+            }
+        }
+        lastFrameMs = SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
     }
 
     fun setParallaxInput(normX: Float, normY: Float) {
-        val cx = normX.coerceIn(-1f, 1f)
-        val cy = normY.coerceIn(-1f, 1f)
-        if (cx == targetNormX && cy == targetNormY) return
-        targetNormX = cx
-        targetNormY = cy
-        invalidate()
+        nxSpring.target = normX.coerceIn(-1f, 1f)
+        nySpring.target = normY.coerceIn(-1f, 1f)
+        lastFrameMs = SystemClock.uptimeMillis()
+        postInvalidateOnAnimation()
     }
 
     override fun onDraw(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0.004f, 0.05f) else 0.016f
+        lastFrameMs = now
+
+        val xMoving = nxSpring.step(dt)
+        val yMoving = nySpring.step(dt)
+        val aMoving = cutoutAlphaSpring.step(dt)
+
         val bg = backgroundBitmap
         if (bg != null && !bg.isRecycled) {
             val dx: Float
             val dy: Float
             if (parallaxEnabled) {
                 val signedDepth = (BG_DEPTH - 0.5f) * 2f
-                dx = currentNormX * signedDepth * maxShiftPx
-                dy = currentNormY * signedDepth * maxShiftPx
+                dx = nxSpring.value * signedDepth * maxShiftPx
+                dy = nySpring.value * signedDepth * maxShiftPx
             } else {
                 dx = 0f
                 dy = 0f
             }
-            drawCenterCropWithOffset(canvas, bg, dx, dy)
+            drawCenterCropWithOffset(canvas, bg, dx, dy, 255)
         }
         super.onDraw(canvas)
+
+        if (xMoving || yMoving || aMoving) {
+            postInvalidateOnAnimation()
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
 
         val fg = foregroundBitmap
-        if (depthEffectEnabled && fg != null && !fg.isRecycled) {
+        val alphaFloat = cutoutAlphaSpring.value.coerceIn(0f, 1f)
+        if (fg != null && !fg.isRecycled && alphaFloat > 0.01f) {
             val dx: Float
             val dy: Float
             if (parallaxEnabled) {
                 val signedDepth = (FG_DEPTH - 0.5f) * 2f
-                dx = currentNormX * signedDepth * maxShiftPx
-                dy = currentNormY * signedDepth * maxShiftPx
+                dx = nxSpring.value * signedDepth * maxShiftPx
+                dy = nySpring.value * signedDepth * maxShiftPx
             } else {
                 dx = 0f
                 dy = 0f
             }
-            drawCenterCropWithOffset(canvas, fg, dx, dy)
-        }
-
-        if (parallaxEnabled && (abs(targetNormX - currentNormX) > EPSILON ||
-                abs(targetNormY - currentNormY) > EPSILON)
-        ) {
-            currentNormX += (targetNormX - currentNormX) * 0.14f
-            currentNormY += (targetNormY - currentNormY) * 0.14f
-            postInvalidateOnAnimation()
-        } else {
-            currentNormX = targetNormX
-            currentNormY = targetNormY
+            drawCenterCropWithOffset(canvas, fg, dx, dy, (alphaFloat * 255f).toInt().coerceIn(0, 255))
         }
     }
 
-    private fun drawCenterCropWithOffset(canvas: Canvas, bitmap: Bitmap, dx: Float, dy: Float) {
+    private fun drawCenterCropWithOffset(canvas: Canvas, bitmap: Bitmap, dx: Float, dy: Float, alpha: Int) {
         val viewW = width.toFloat()
         val viewH = height.toFloat()
         if (viewW <= 0f || viewH <= 0f) return
@@ -132,12 +143,13 @@ class ParallaxDepthView @JvmOverloads constructor(
         drawMatrix.reset()
         drawMatrix.setScale(scale, scale)
         drawMatrix.postTranslate((viewW - scaledW) * 0.5f + dx, (viewH - scaledH) * 0.5f + dy)
+        bitmapPaint.alpha = alpha
         canvas.drawBitmap(bitmap, drawMatrix, bitmapPaint)
+        bitmapPaint.alpha = 255
     }
 
     companion object {
         private const val BG_DEPTH = 0.2f
         private const val FG_DEPTH = 0.92f
-        private const val EPSILON = 0.004f
     }
 }

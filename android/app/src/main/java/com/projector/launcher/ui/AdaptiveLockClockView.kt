@@ -6,8 +6,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import com.projector.launcher.core.anim.FluidSpring
 import com.projector.launcher.core.depth.DepthClockContour
 import com.projector.launcher.core.depth.DepthMap
 import com.projector.launcher.core.lock.ClockAnchor
@@ -100,6 +102,9 @@ class AdaptiveLockClockView @JvmOverloads constructor(
     }
     private val bounds = Rect()
     private val charStr = CharArray(1)
+    private val charStretchSprings = Array(8) { FluidSpring.water(1.0f) }
+    private var lastFrameMs = 0L
+    private var animRunning = false
 
     init {
         applyFontAndColor()
@@ -207,35 +212,32 @@ class AdaptiveLockClockView @JvmOverloads constructor(
         val viewW = width.toFloat()
         val viewH = height.toFloat()
         val isGlass = clockStyle.colorPreset == ClockColorPreset.LIQUID_GLASS
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0.004f, 0.05f) else 0.016f
+        lastFrameMs = now
+        var anyMoving = false
 
-        if (!allowStretch) {
-            val x = (centerX - totalWidth * 0.5f).coerceIn(12f * density, (viewW - totalWidth - 12f * density).coerceAtLeast(12f * density))
-            val baseline = topY - fm.ascent
-            canvas.drawText(line, x, baseline, textPaint)
-            if (isGlass) {
-                canvas.drawText(line, x, baseline, strokePaint)
-            }
-            return
-        }
-
-        // Samsung One UI style: draw each digit individually, stretching downward until
-        // it hits the foreground subject contour in the live DepthMap without clipping offscreen.
-        var cursorX = (centerX - totalWidth * 0.5f).coerceIn(12f * density, (viewW - totalWidth - 12f * density).coerceAtLeast(12f * density))
+        val startX = (centerX - totalWidth * 0.5f).coerceIn(
+            12f * density,
+            (viewW - totalWidth - 12f * density).coerceAtLeast(12f * density)
+        )
         val topV = (topY / viewH).coerceIn(0f, 0.85f)
         val baseHeightV = (glyphHeight / viewH).coerceIn(0.05f, 0.5f)
         val maxAllowedStretch = ((viewH * 0.86f - topY) / glyphHeight).coerceIn(1.0f, 2.5f)
         val baselineLocal = topY - fm.ascent
 
+        var cursorX = startX
         for (i in line.indices) {
             val ch = line[i]
             charStr[0] = ch
             val charW = textPaint.measureText(charStr, 0, 1)
-            val uLeft = (cursorX / viewW).coerceIn(0f, 1f)
-            val uRight = ((cursorX + charW) / viewW).coerceIn(uLeft, 1f)
+            val spring = charStretchSprings[i.coerceAtMost(charStretchSprings.lastIndex)]
 
-            val stretchY = if (ch == ':') {
+            spring.target = if (!allowStretch || ch == ':') {
                 1.0f
             } else {
+                val uLeft = (cursorX / viewW).coerceIn(0f, 1f)
+                val uRight = ((cursorX + charW) / viewW).coerceIn(uLeft, 1f)
                 DepthClockContour.computeStretchFactor(
                     depthMap = depthMap,
                     uLeft = uLeft,
@@ -247,6 +249,9 @@ class AdaptiveLockClockView @JvmOverloads constructor(
                 )
             }
 
+            if (spring.step(dt)) anyMoving = true
+            val stretchY = spring.value.coerceIn(0.92f, 2.6f)
+
             canvas.save()
             canvas.scale(1f, stretchY, cursorX + charW * 0.5f, topY)
             canvas.drawText(charStr, 0, 1, cursorX, baselineLocal, textPaint)
@@ -256,6 +261,13 @@ class AdaptiveLockClockView @JvmOverloads constructor(
             canvas.restore()
 
             cursorX += charW
+        }
+
+        if (anyMoving) {
+            animRunning = true
+            postInvalidateOnAnimation()
+        } else {
+            animRunning = false
         }
     }
 }

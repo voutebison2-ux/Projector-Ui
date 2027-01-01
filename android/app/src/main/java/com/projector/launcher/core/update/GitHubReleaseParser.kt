@@ -1,5 +1,6 @@
 package com.projector.launcher.core.update
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
@@ -16,7 +17,38 @@ object GitHubReleaseParser {
         } catch (_: Exception) {
             return null
         }
+        return parseReleaseObject(root)
+    }
 
+    /**
+     * Parses a GitHub `/releases` array response, keeping only releases with downloadable `.apk`
+     * assets, ordered newest-first by [SemVer] (falling back to original array order).
+     */
+    fun parseReleasesList(jsonText: String): List<ReleaseInfo> {
+        val arr = try {
+            JSONArray(jsonText)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+
+        val parsed = mutableListOf<ReleaseInfo>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            parseReleaseObject(obj)?.let { parsed.add(it) }
+        }
+
+        return parsed.sortedWith { a, b ->
+            val sa = SemVer.parse(a.tagName)
+            val sb = SemVer.parse(b.tagName)
+            when {
+                sa != null && sb != null -> sb.compareTo(sa)
+                else -> 0
+            }
+        }
+    }
+
+    private fun parseReleaseObject(root: JSONObject): ReleaseInfo? {
         val tagName = root.optString("tag_name", "").trim()
         if (tagName.isEmpty()) return null
 

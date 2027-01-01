@@ -57,4 +57,30 @@ class GitHubReleaseParserTest {
 
         assertNull(GitHubReleaseParser.parseLatestRelease(json))
     }
+
+    @Test
+    fun parsesReleasesListOrderedNewestFirst() {
+        val json = """
+            [
+              {
+                "tag_name": "v0.01.000",
+                "name": "Initial",
+                "assets": [{ "name": "a.apk", "browser_download_url": "https://e/a.apk", "size": 10 }]
+              },
+              {
+                "tag_name": "v0.01.002",
+                "name": "Latest",
+                "assets": [{ "name": "c.apk", "browser_download_url": "https://e/c.apk", "size": 30 }]
+              },
+              {
+                "tag_name": "v0.01.001",
+                "name": "Middle",
+                "assets": [{ "name": "b.apk", "browser_download_url": "https://e/b.apk", "size": 20 }]
+              }
+            ]
+        """.trimIndent()
+
+        val list = GitHubReleaseParser.parseReleasesList(json)
+        assertEquals(listOf("v0.01.002", "v0.01.001", "v0.01.000"), list.map { it.tagName })
+    }
 }

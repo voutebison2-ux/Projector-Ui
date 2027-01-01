@@ -50,6 +50,7 @@ class ProjectorEngine(context: Context) {
     val clockStyleStore = LockClockStyleStore(appContext)
     val wallpapers = WallpaperRepository(appContext)
     val seriesArtwork = SeriesArtworkService()
+    val networkBt = InAppNetworkBluetoothController(appContext)
     val scheduler = IdleProcessingScheduler(idleQuietWindowMs = 350L)
     val depthCache = DepthCache(appContext)
     val depthEstimator = HeuristicDepthEstimator()
@@ -277,6 +278,7 @@ class ProjectorEngine(context: Context) {
 
         val wpFilter = IntentFilter(ACTION_WALLPAPER_UPDATED)
         registerReceiverCompat(wallpaperReceiver, wpFilter, exported = true)
+        networkBt.start()
 
         try {
             val cm = appContext.getSystemService(ConnectivityManager::class.java)
@@ -297,6 +299,7 @@ class ProjectorEngine(context: Context) {
         safeUnregister(systemReceiver)
         safeUnregister(packageReceiver)
         safeUnregister(wallpaperReceiver)
+        networkBt.stop()
         if (networkCallbackRegistered) {
             try {
                 connectivityManager?.unregisterNetworkCallback(networkCallback)
