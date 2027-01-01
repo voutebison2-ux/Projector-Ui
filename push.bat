@@ -66,6 +66,14 @@ if errorlevel 1 (
     echo No new changes to commit. Pushing any unpushed commits...
 )
 
+echo Syncing with origin/!BRANCH!...
+git pull --rebase origin "!BRANCH!"
+if errorlevel 1 (
+    echo [ERROR] git pull --rebase failed. Resolve conflicts and re-run push.bat.
+    pause
+    exit /b 1
+)
+
 echo Pushing to origin/!BRANCH!...
 git push -u origin "!BRANCH!"
 if errorlevel 1 (
