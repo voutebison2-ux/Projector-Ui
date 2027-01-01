@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Projector Home UI — 10 Aesthetic Concepts</title>
+<title>Projector Home UI — Final Round (7 Finalists)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -31,8 +31,8 @@
     position: fixed; inset: 0; z-index: 0; pointer-events: none;
     background:
       radial-gradient(50% 45% at 15% 0%, rgba(230, 185, 122, 0.08) 0%, transparent 70%),
-      radial-gradient(45% 45% at 88% 12%, rgba(56, 189, 248, 0.07) 0%, transparent 70%),
-      radial-gradient(50% 50% at 50% 100%, rgba(167, 139, 250, 0.06) 0%, transparent 72%);
+      radial-gradient(45% 45% at 88% 12%, rgba(147, 197, 253, 0.08) 0%, transparent 70%),
+      radial-gradient(50% 50% at 50% 100%, rgba(240, 166, 196, 0.06) 0%, transparent 72%);
   }
 
   .container {
@@ -42,7 +42,6 @@
     padding: 48px 40px 80px;
   }
 
-  /* Header */
   header {
     display: flex;
     flex-wrap: wrap;
@@ -51,7 +50,7 @@
     gap: 28px;
     padding-bottom: 32px;
     border-bottom: 1px solid var(--line);
-    margin-bottom: 36px;
+    margin-bottom: 40px;
   }
   .eyebrow {
     font-size: 11px;
@@ -71,14 +70,13 @@
   h1 em { font-style: italic; color: var(--accent); }
   .lead {
     margin-top: 12px;
-    max-width: 560px;
+    max-width: 620px;
     color: var(--muted);
     font-size: 15px;
     line-height: 1.55;
     font-weight: 300;
   }
 
-  /* Remote / Keyboard Legend */
   .controls-card {
     display: flex;
     flex-wrap: wrap;
@@ -113,7 +111,6 @@
     box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   }
 
-  /* Responsive Grid */
   .grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -150,7 +147,6 @@
     outline: none;
   }
 
-  /* Live Scaled 16:9 Iframe Thumbnail */
   .preview-wrap {
     position: relative;
     width: 100%;
@@ -179,9 +175,7 @@
     background: rgba(5, 5, 8, 0.0);
     transition: background 0.25s ease;
   }
-  .card:hover .preview-overlay {
-    background: rgba(5, 5, 8, 0.3);
-  }
+  .card:hover .preview-overlay { background: rgba(5, 5, 8, 0.3); }
   .launch-badge {
     opacity: 0;
     transform: translateY(6px) scale(0.96);
@@ -191,7 +185,6 @@
     color: #09090B;
     font-size: 13px;
     font-weight: 600;
-    letter-spacing: 0.01em;
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
     transition: opacity 0.22s ease, transform 0.22s ease;
   }
@@ -267,7 +260,7 @@
   }
 
   footer {
-    margin-top: 48px;
+    margin-top: 52px;
     padding-top: 24px;
     border-top: 1px solid var(--line);
     display: flex;
@@ -286,108 +279,86 @@
   <div class="container">
     <header>
       <div>
-        <div class="eyebrow">Android TV · Google TV · 10-Foot UI Exploration</div>
-        <h1>Projector Home <em>Concepts</em></h1>
+        <div class="eyebrow">Final Round · Live Top-Shelf Content · 10-Foot Remote UI</div>
+        <h1>7 Upgraded <em>Finalists</em></h1>
         <p class="lead">
-          Ten distinct 16:9 home interfaces built for darkened rooms and D-pad remotes.
-          Preview them live below, launch any concept full-screen, and pick your <strong>3 favorites</strong> to expand.
+          No redundant "Open [App]" middle buttons—pressing <kbd>Enter</kbd> on an app opens it directly,
+          while moving across the dock dynamically updates the middle with real playable movies, videos, playlists, and connected HDMI devices.
         </p>
       </div>
       <div class="controls-card" aria-label="Keyboard and remote controls">
         <span class="ctrl"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> D-pad</span>
-        <span class="ctrl"><kbd>Enter</kbd> Select</span>
+        <span class="ctrl"><kbd>Enter</kbd> Launch</span>
         <span class="ctrl"><kbd>[</kbd><kbd>]</kbd> Prev / Next</span>
-        <span class="ctrl"><kbd>1</kbd>–<kbd>0</kbd> Jump</span>
+        <span class="ctrl"><kbd>1</kbd>–<kbd>7</kbd> Jump</span>
         <span class="ctrl"><kbd>F</kbd> Fullscreen</span>
         <span class="ctrl"><kbd>G</kbd> / <kbd>Esc</kbd> Gallery</span>
       </div>
     </header>
 
-    <main class="grid" id="gallery"></main>
+    <main class="grid" id="finalists"></main>
 
     <footer>
-      <span><strong>Tip:</strong> Inside any design, press <kbd>F</kbd> on your projector display for true full-screen 16:9 immersion.</span>
-      <span>10 live interactive prototypes · Zero external images required</span>
+      <span><strong>Tip:</strong> Press <kbd>↑</kbd> from any app in the dock to jump straight into its live Top-Shelf content.</span>
+      <span>7 finalists · Zero clutter · Backed up to GitHub</span>
     </footer>
   </div>
 
   <script>
-    const DESIGNS = [
+    const FINALISTS = [
       {
         num: '01',
-        file: 'designs/01-cinema-noir.html',
-        name: 'Cinema Noir',
-        desc: 'Letterbox theater canvas with warm tungsten gold, chiaroscuro lighting, editorial serif headlines, and a reactive bottom filmstrip dock.',
-        tags: ['Editorial', 'Warm Gold', 'Letterbox']
+        file: 'designs/01-silk-monolith.html',
+        name: 'Silk Monolith',
+        desc: 'Adaptive full-bleed color-wash synced to the dock, centered pill bar, and 3 rich Top-Shelf cards swapping live per app.',
+        tags: ['Color Wash', 'Live Top-Shelf', 'Centered Pill']
       },
       {
         num: '02',
-        file: 'designs/02-glass-aurora.html',
-        name: 'Liquid Glass Aurora',
-        desc: 'Slow-drifting indigo, teal, and violet aurora mesh behind luminous frosted glass cards and a floating bottom app dock.',
-        tags: ['Frosted Glass', 'Aurora', 'Spatial']
+        file: 'designs/02-aperture-focus.html',
+        name: 'Aperture',
+        desc: 'Ultra-clean single-row 6 tall cards on graphite with concentric rings and a crisp live status strip underneath.',
+        tags: ['Single Row', 'Minimal', 'Live Strip']
       },
       {
         num: '03',
-        file: 'designs/03-zen-paper.html',
-        name: 'Kyoto Zen',
-        desc: 'Warm matte charcoal, stone cards, and terracotta accents in an asymmetric architectural rail layout with a serene serif clock.',
-        tags: ['Warm Minimal', 'Architectural', 'Calm']
+        file: 'designs/03-velvet-horizon.html',
+        name: 'Velvet Horizon',
+        desc: 'Serene twilight mountain backdrop with 3 airy translucent Top-Shelf cards floating above the labeled squircle dock.',
+        tags: ['Twilight Art', 'Airy Glass', 'Dynamic Shelf']
       },
       {
         num: '04',
-        file: 'designs/04-braun-tactile.html',
-        name: 'Braun Tactile',
-        desc: 'Industrial hardware-inspired grid in matte graphite with LED status switches, monospace telemetry, and signal orange focus highlights.',
-        tags: ['Industrial', 'Swiss Grid', 'Orange']
+        file: 'designs/04-dusk-float.html',
+        name: 'Dusk Float',
+        desc: 'Bigger, bolder hero clock over a twilight-violet to rose canvas with 3 sleek floating Top-Shelf cards above the wide dock.',
+        tags: ['Hero Clock', 'Twilight Rose', 'Floating']
       },
       {
         num: '05',
-        file: 'designs/05-midnight-vinyl.html',
-        name: 'Midnight Lounge',
-        desc: 'Cozy espresso-plum room aesthetic featuring a spinning ambient vinyl card, curated mood scenes, and soft amber highlights.',
-        tags: ['Warm Analog', 'Ambient', 'Vinyl']
+        file: 'designs/05-glacial-calm.html',
+        name: 'Glacial Calm',
+        desc: 'Larger centered Scandinavian clock with 3 equal-height dynamic poster cards and a slim 7-item bottom dock.',
+        tags: ['Big Clock', 'Slate Blue', 'Balanced']
       },
       {
         num: '06',
-        file: 'designs/06-kinetic-poster.html',
-        name: 'Kinetic Swiss Poster',
-        desc: 'Stark obsidian typography poster with oversized clock, asymmetric bento grid, and bold inverted acid-lime focus states.',
-        tags: ['Bold Type', 'Acid Lime', 'Poster']
+        file: 'designs/06-solar-halo.html',
+        name: 'Solar Halo',
+        desc: 'Pure OLED black with a color-shifting halo ring framing 3 real Top-Shelf content cards instead of a basic Open prompt.',
+        tags: ['OLED Black', 'Ambient Halo', 'Real Content']
       },
       {
         num: '07',
-        file: 'designs/07-horizon-dock.html',
-        name: 'Horizon Canvas',
-        desc: 'Open twilight mountain wall installation leaving 70%+ breathing room, paired with a single glowing squircle dock.',
-        tags: ['Ultra-Clean', 'Art Wall', 'Twilight']
-      },
-      {
-        num: '08',
-        file: 'designs/08-cyber-prism.html',
-        name: 'Obsidian Prism',
-        desc: 'Refined futuristic HUD on deep carbon dot-matrix with chamfered cards, ice-cyan/violet accents, and live 4K optics telemetry.',
-        tags: ['Futuristic', 'HUD', 'Cyan']
-      },
-      {
-        num: '09',
-        file: 'designs/09-nordic-mist.html',
-        name: 'Nordic Fog',
-        desc: 'Eye-friendly late-night slate-blue palette with muted sage, dusty lavender, and warm cream rounded bento cards.',
-        tags: ['Low-Glare', 'Pastel Dark', 'Bento']
-      },
-      {
-        num: '10',
-        file: 'designs/10-monolith-os.html',
-        name: 'Monolith OS',
-        desc: 'Flagship pure-black theater interface where moving across the 6-app row dynamically shifts the radial wall-glow behind the UI.',
-        tags: ['OLED Black', 'Ambient Glow', 'Flagship']
+        file: 'designs/07-editorial-rail.html',
+        name: 'Editorial Rail',
+        desc: 'Bold Swiss type with coral highlights and 3 sharp Top-Shelf cards—showing PlayStation 5 Ready effortlessly on HDMI.',
+        tags: ['Swiss Type', 'Coral Accent', 'Smart HDMI']
       }
     ];
 
-    const gallery = document.getElementById('gallery');
-
-    DESIGNS.forEach((d) => {
+    const container = document.getElementById('finalists');
+    FINALISTS.forEach((d) => {
       const card = document.createElement('a');
       card.className = 'card';
       card.href = d.file;
@@ -412,7 +383,7 @@
           </div>
         </div>
       `;
-      gallery.appendChild(card);
+      container.appendChild(card);
     });
 
     function scalePreview(wrap) {

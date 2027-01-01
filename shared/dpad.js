@@ -1,15 +1,12 @@
 (function () {
   const DEFAULT_DESIGNS = [
-    { id: 1, file: '01-cinema-noir.html', name: 'Cinema Noir' },
-    { id: 2, file: '02-glass-aurora.html', name: 'Liquid Glass Aurora' },
-    { id: 3, file: '03-zen-paper.html', name: 'Kyoto Zen' },
-    { id: 4, file: '04-braun-tactile.html', name: 'Braun Tactile' },
-    { id: 5, file: '05-midnight-vinyl.html', name: 'Midnight Lounge' },
-    { id: 6, file: '06-kinetic-poster.html', name: 'Kinetic Swiss Poster' },
-    { id: 7, file: '07-horizon-dock.html', name: 'Horizon Canvas' },
-    { id: 8, file: '08-cyber-prism.html', name: 'Obsidian Prism' },
-    { id: 9, file: '09-nordic-mist.html', name: 'Nordic Fog' },
-    { id: 10, file: '10-monolith-os.html', name: 'Monolith OS' }
+    { id: 1, file: '01-silk-monolith.html', name: 'Silk Monolith' },
+    { id: 2, file: '02-aperture-focus.html', name: 'Aperture' },
+    { id: 3, file: '03-velvet-horizon.html', name: 'Velvet Horizon' },
+    { id: 4, file: '04-dusk-float.html', name: 'Dusk Float' },
+    { id: 5, file: '05-glacial-calm.html', name: 'Glacial Calm' },
+    { id: 6, file: '06-solar-halo.html', name: 'Solar Halo' },
+    { id: 7, file: '07-editorial-rail.html', name: 'Editorial Rail' }
   ];
 
   const isInIframe = (() => {

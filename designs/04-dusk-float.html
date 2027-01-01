@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>04 · Dusk Float — Projector Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0D0B1A;
+    --ink: #F8F6FC;
+    --muted: rgba(248, 246, 252, 0.66);
+    --rose: #F0A6C4;
+    --pui-accent: #F0A6C4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .dusk-bg {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(60% 55% at 78% 18%, rgba(240, 166, 196, 0.24) 0%, transparent 66%),
+      radial-gradient(58% 58% at 18% 82%, rgba(129, 140, 248, 0.22) 0%, transparent 70%),
+      linear-gradient(150deg, #0D0B1A 0%, #1C1530 52%, #2D1B2E 100%);
+  }
+
+  .stage {
+    position: relative; z-index: 5;
+    width: 100%; height: 100%;
+    display: grid; grid-template-rows: auto 1fr auto;
+    padding: 4.2vh 5vw 4.8vh;
+    gap: 2.6vh;
+  }
+
+  /* Bigger, Prominent Hero Clock */
+  .topbar {
+    display: flex; align-items: flex-start; justify-content: space-between;
+  }
+  .clock {
+    font-size: clamp(78px, 9vw, 168px);
+    font-weight: 200; line-height: 0.84; letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 14px 44px rgba(10, 6, 24, 0.45);
+  }
+  .date {
+    margin-top: 1.4vh; font-size: clamp(14px, 1.15vw, 20px); font-weight: 300;
+    color: var(--muted);
+  }
+  .top-right { display: flex; gap: 0.75vw; padding-top: 1vh; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 0.55vw;
+    padding: 1.15vh 1.35vw; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    font-size: clamp(12px, 0.9vw, 15px); font-weight: 500; color: var(--ink);
+    transition: all 0.24s ease;
+  }
+  .pill .ico { width: 1.1vw; height: 1.1vw; min-width: 15px; display: inline-flex; }
+  .pill .ico svg { width: 100%; height: 100%; }
+  .pill.is-focused {
+    background: #FFFFFF; border-color: #FFFFFF; color: #161128;
+    transform: translateY(-2px) scale(1.05);
+    box-shadow: 0 12px 30px rgba(240, 166, 196, 0.4);
+  }
+
+  /* 3 Sleek Floating Top-Shelf Cards */
+  .shelf-zone {
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 1.6vh;
+  }
+  .shelf-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  .shelf-label {
+    font-size: clamp(12px, 0.9vw, 15px); font-weight: 500; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--rose);
+  }
+  .shelf-app { font-size: clamp(12px, 0.86vw, 15px); color: var(--muted); }
+  .shelf-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5vw;
+  }
+  .shelf-card {
+    position: relative; height: 24vh; border-radius: 26px; overflow: hidden;
+    background: rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    padding: 2.5vh 2vw;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: all 0.26s cubic-bezier(0.2, 0.85, 0.25, 1);
+  }
+  .card-art { position: absolute; inset: 0; z-index: 0; opacity: 0.45; pointer-events: none; }
+  .card-scrim {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(16,12,30,0.1), rgba(16,12,30,0.74));
+  }
+  .card-top, .card-bottom { position: relative; z-index: 2; }
+  .card-tag {
+    display: inline-block; padding: 0.42vh 0.85vw; border-radius: 999px;
+    background: rgba(240, 166, 196, 0.22); color: #FCE7F3;
+    font-size: clamp(10px, 0.72vw, 12px); font-weight: 500;
+  }
+  .card-title { font-size: clamp(20px, 1.75vw, 30px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.12; }
+  .card-meta { font-size: clamp(12px, 0.86vw, 15px); color: rgba(248, 246, 252, 0.76); margin-top: 0.5vh; }
+  .card-prog {
+    margin-top: 1.2vh; height: 3px; border-radius: 99px;
+    background: rgba(255,255,255,0.2); overflow: hidden;
+  }
+  .card-prog i { display: block; height: 100%; background: var(--rose); border-radius: 99px; }
+  .shelf-card.is-focused {
+    border-color: #FFFFFF;
+    transform: translateY(-6px) scale(1.03);
+    box-shadow: 0 24px 52px rgba(0, 0, 0, 0.48), 0 0 36px rgba(240, 166, 196, 0.4);
+  }
+  .shelf-card.is-focused .card-tag { background: #FFFFFF; color: #161128; }
+
+  /* Wide Floating 7-App Dock */
+  .dock {
+    width: 100%;
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 1.1vw;
+    padding: 1.5vh 1.6vw; border-radius: 28px;
+    background: rgba(15, 11, 28, 0.48);
+    backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 26px 64px rgba(0, 0, 0, 0.45);
+  }
+  .app {
+    height: 11.8vh; border-radius: 20px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1.5px solid rgba(255, 255, 255, 0.1);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9vh;
+    color: var(--ink);
+    transition: all 0.26s cubic-bezier(0.2, 0.85, 0.25, 1);
+  }
+  .app .ico { width: 2.15vw; height: 2.15vw; min-width: 26px; display: inline-flex; }
+  .app .ico svg { width: 100%; height: 100%; }
+  .app .lbl { font-size: clamp(12px, 0.88vw, 15px); font-weight: 500; }
+  .app.is-focused {
+    background: #FFFFFF; border-color: #FFFFFF; color: #161128;
+    transform: translateY(-9px) scale(1.06);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.48), 0 0 36px rgba(240, 166, 196, 0.5);
+  }
+</style>
+</head>
+<body>
+  <div class="dusk-bg"></div>
+  <main class="stage">
+    <header class="topbar">
+      <div>
+        <div class="clock" data-clock>19:27</div>
+        <div class="date" data-date data-date-format="long">Friday, January 1</div>
+      </div>
+      <div class="top-right">
+        <div class="pill" data-focusable data-label="Search" data-action="Opening Search…"><span class="ico" data-icon="search"></span><span>Search</span></div>
+        <div class="pill" data-focusable data-label="Wi-Fi" data-action="Wi-Fi connected"><span class="ico" data-icon="wifi"></span><span>Wi-Fi</span></div>
+        <div class="pill" data-focusable data-label="Settings" data-action="Opening Settings…"><span class="ico" data-icon="settings"></span><span>Settings</span></div>
+      </div>
+    </header>
+
+    <section class="shelf-zone">
+      <div class="shelf-head">
+        <span class="shelf-label" id="shelfSection">Continue Watching</span>
+        <span class="shelf-app" id="shelfApp">Netflix</span>
+      </div>
+      <div class="shelf-grid" id="shelfGrid">
+        <article class="shelf-card" data-focusable>
+          <div class="card-art" data-slot="art"></div><div class="card-scrim"></div>
+          <div class="card-top"><span class="card-tag" data-slot="tag"></span></div>
+          <div class="card-bottom">
+            <div class="card-title" data-slot="title"></div>
+            <div class="card-meta" data-slot="meta"></div>
+            <div class="card-prog" data-slot="progress-wrap"><i data-slot="progress"></i></div>
+          </div>
+        </article>
+        <article class="shelf-card" data-focusable>
+          <div class="card-art" data-slot="art"></div><div class="card-scrim"></div>
+          <div class="card-top"><span class="card-tag" data-slot="tag"></span></div>
+          <div class="card-bottom">
+            <div class="card-title" data-slot="title"></div>
+            <div class="card-meta" data-slot="meta"></div>
+            <div class="card-prog" data-slot="progress-wrap"><i data-slot="progress"></i></div>
+          </div>
+        </article>
+        <article class="shelf-card" data-focusable>
+          <div class="card-art" data-slot="art"></div><div class="card-scrim"></div>
+          <div class="card-top"><span class="card-tag" data-slot="tag"></span></div>
+          <div class="card-bottom">
+            <div class="card-title" data-slot="title"></div>
+            <div class="card-meta" data-slot="meta"></div>
+            <div class="card-prog" data-slot="progress-wrap"><i data-slot="progress"></i></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <nav class="dock">
+      <div class="app" data-focusable data-focus-default data-app="netflix" data-label="Netflix"><span class="ico" data-icon="netflix"></span><span class="lbl">Netflix</span></div>
+      <div class="app" data-focusable data-app="youtube" data-label="YouTube"><span class="ico" data-icon="youtube"></span><span class="lbl">YouTube</span></div>
+      <div class="app" data-focusable data-app="prime" data-label="Prime Video"><span class="ico" data-icon="prime"></span><span class="lbl">Prime</span></div>
+      <div class="app" data-focusable data-app="disney" data-label="Disney+"><span class="ico" data-icon="disney"></span><span class="lbl">Disney+</span></div>
+      <div class="app" data-focusable data-app="plex" data-label="Plex"><span class="ico" data-icon="plex"></span><span class="lbl">Plex</span></div>
+      <div class="app" data-focusable data-app="spotify" data-label="Spotify"><span class="ico" data-icon="spotify"></span><span class="lbl">Spotify</span></div>
+      <div class="app" data-focusable data-app="hdmi" data-label="HDMI" data-action="Switching to HDMI…"><span class="ico" data-icon="hdmi"></span><span class="lbl">HDMI</span></div>
+    </nav>
+  </main>
+
+  <script src="../shared/icons.js"></script>
+  <script src="../shared/content.js"></script>
+  <script src="../shared/dpad.js"></script>
+  <script>
+    const shelfApp = document.getElementById('shelfApp');
+    ProjectorContent.bindShelf({
+      gridEl: document.getElementById('shelfGrid'),
+      sectionEl: document.getElementById('shelfSection'),
+      initialKey: 'netflix',
+      onUpdate: (entry) => { shelfApp.textContent = entry.name; }
+    });
+    ProjectorUI.init({ id: 4, total: 7, name: 'Dusk Float' });
+  </script>
+</body>
+</html>
