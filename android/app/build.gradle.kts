@@ -10,8 +10,8 @@ android {
         applicationId = "com.projector.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "2.01.000"
+        versionCode = 12
+        versionName = "2.01.001"
 
         buildConfigField("String", "GITHUB_OWNER", "\"voutebison2-ux\"")
         buildConfigField("String", "GITHUB_REPO", "\"Projector-Ui\"")

@@ -1,6 +1,7 @@
 param(
-    [ValidateSet("prompt", "fix", "release", "big", "keep")]
+    [ValidateSet("prompt", "fix", "release", "big", "keep", "custom")]
     [string]$Mode = "prompt",
+    [string]$CustomVersion = "",
     [switch]$DryRun
 )
 
@@ -43,14 +44,16 @@ if ($Selected -eq "prompt") {
     Write-Host "  [2] Release -> v$RelName (versionCode $NextCode)"
     Write-Host "  [3] Big     -> v$BigName (versionCode $NextCode)"
     Write-Host "  [4] Keep    -> v$CurName (versionCode $CurCode)  [overwrites existing release tag]"
-    $choice = Read-Host "Choose bump [1-4, Enter=1]"
+    Write-Host "  [5] Custom  -> enter your own version (e.g. 2.02.000 or 2.2.1)"
+    $choice = Read-Host "Choose bump [1-5, Enter=1]"
     switch ($choice.Trim()) {
         ""  { $Selected = "fix" }
         "1" { $Selected = "fix" }
         "2" { $Selected = "release" }
         "3" { $Selected = "big" }
         "4" { $Selected = "keep" }
-        default { throw "Invalid choice '$choice'. Expected 1, 2, 3, or 4." }
+        "5" { $Selected = "custom" }
+        default { throw "Invalid choice '$choice'. Expected 1, 2, 3, 4, or 5." }
     }
 }
 
@@ -59,6 +62,23 @@ switch ($Selected) {
     "release" { $NewName = $RelName; $NewCode = $NextCode }
     "big"     { $NewName = $BigName; $NewCode = $NextCode }
     "keep"    { $NewName = $CurName; $NewCode = $CurCode }
+    "custom"  {
+        $rawCustom = if ([string]::IsNullOrWhiteSpace($CustomVersion)) {
+            Read-Host "Enter custom version (Big.Release.Fix, e.g. 2.02.000)"
+        } else {
+            $CustomVersion
+        }
+        $normalized = $rawCustom.Trim() -replace '^[vV]', ''
+        $cm = [regex]::Match($normalized, '^(\d+)\.(\d+)(?:\.(\d+))?$')
+        if (-not $cm.Success) {
+            throw "Invalid custom version '$rawCustom'. Use Big.Release.Fix (e.g. 2.02.000 or 2.2.1)."
+        }
+        $cBig = [int]$cm.Groups[1].Value
+        $cRel = [int]$cm.Groups[2].Value
+        $cFix = if ($cm.Groups[3].Success) { [int]$cm.Groups[3].Value } else { 0 }
+        $NewName = "$cBig.$($cRel.ToString('00')).$($cFix.ToString('000'))"
+        $NewCode = if ($NewName -eq $CurName) { $CurCode } else { $NextCode }
+    }
 }
 
 if ($DryRun) {
