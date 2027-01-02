@@ -71,6 +71,7 @@ import com.projector.launcher.core.WallpaperMediaType
 import com.projector.launcher.core.WallpaperOption
 import com.projector.launcher.core.WifiNetworkItem
 import com.projector.launcher.core.audio.LiquidSoundEngine
+import com.projector.launcher.core.browser.BrowserAddress
 import com.projector.launcher.core.browser.WebAppUrl
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.color.ColorMath
@@ -267,6 +268,19 @@ class MainActivity : Activity() {
     private lateinit var txtStatus: TextView
     private lateinit var txtAppsHeader: TextView
     private lateinit var txtHeroSeriesInfo: TextView
+    private lateinit var continueWatchingHero: View
+    private lateinit var heroSlideContent: View
+    private lateinit var txtHeroEyebrow: TextView
+    private lateinit var txtHeroTitle: TextView
+    private lateinit var txtHeroMeta: TextView
+    private lateinit var pbHeroProgress: ProgressBar
+    private lateinit var btnHeroPrev: TextView
+    private lateinit var btnHeroResume: TextView
+    private lateinit var btnHeroNext: TextView
+    private lateinit var heroDotsRow: LinearLayout
+    private lateinit var txtHeroScrollCue: TextView
+    private var continueWatchingItems: List<ContinueWatchingItem> = emptyList()
+    private var activeHeroIndex: Int = 0
     private lateinit var txtWallpaperCount: TextView
     private lateinit var homeHdmiRow: LinearLayout
     private lateinit var hdmiContainer: LinearLayout
@@ -477,6 +491,11 @@ class MainActivity : Activity() {
         uiScope.launch { perfMonitor.snapshot.collectLatest { renderPerf(it) } }
         ColorLayer.attach(rootFrame, uiScope, color)
         uiScope.launch {
+            recommendations.log.collectLatest {
+                refreshContinueWatching(triggerBackdrop = false)
+            }
+        }
+        uiScope.launch {
             engine.lockScreen.state.collectLatest {
                 if (it.stage == LockStage.UNLOCKED) askForRating() else ratingDialog?.dismiss()
             }
@@ -546,6 +565,19 @@ class MainActivity : Activity() {
         txtStatus = findViewById(R.id.txtStatus)
         txtAppsHeader = findViewById(R.id.txtAppsHeader)
         txtHeroSeriesInfo = findViewById(R.id.txtHeroSeriesInfo)
+        continueWatchingHero = findViewById(R.id.continueWatchingHero)
+        heroSlideContent = findViewById(R.id.heroSlideContent)
+        txtHeroEyebrow = findViewById(R.id.txtHeroEyebrow)
+        txtHeroTitle = findViewById(R.id.txtHeroTitle)
+        txtHeroMeta = findViewById(R.id.txtHeroMeta)
+        pbHeroProgress = findViewById(R.id.pbHeroProgress)
+        btnHeroPrev = findViewById(R.id.btnHeroPrev)
+        btnHeroResume = findViewById(R.id.btnHeroResume)
+        btnHeroNext = findViewById(R.id.btnHeroNext)
+        heroDotsRow = findViewById(R.id.heroDotsRow)
+        txtHeroScrollCue = findViewById(R.id.txtHeroScrollCue)
+        wireContinueWatchingHero()
+        refreshContinueWatching(triggerBackdrop = true)
         txtWallpaperCount = findViewById(R.id.txtWallpaperCount)
         homeHdmiRow = findViewById(R.id.homeHdmiRow)
         hdmiContainer = findViewById(R.id.hdmiContainer)
@@ -935,6 +967,9 @@ class MainActivity : Activity() {
         txtMostUsedHeader.text = strings.mostUsedApps
         txtHdmiHeader.text = strings.hdmiAndInputs
         txtSettingsSidebarHeader.text = strings.settingsHeader
+        if (continueWatchingItems.isNotEmpty()) {
+            renderHeroSlide(animateDir = 0, loadBackdrop = false)
+        }
 
         setCats[SettingsCategory.DISPLAY_LOCK]?.text = strings.catDisplayLock
         setCats[SettingsCategory.PICTURE_COLOR]?.text = strings.catPictureColor
@@ -1060,6 +1095,7 @@ class MainActivity : Activity() {
         txtShowsHeader.setTextColor(primaryText)
         txtMostUsedHeader.setTextColor(primaryText)
         txtHdmiHeader.setTextColor(primaryText)
+        applyHeroCarouselTheme(isLight, isCleanMatte())
         txtAppsHeader.setTextColor(secondaryText)
         txtSettingsSidebarHeader.setTextColor(secondaryText)
         txtSettingsTitle.setTextColor(primaryText)
@@ -1683,7 +1719,13 @@ class MainActivity : Activity() {
             showSeeAllCard = true,
             totalCatalogCount = ShowCatalog.allItems.size,
             bindCard = showCardBinder,
-            onFocused = { item -> loadSeriesBackdrop(item) },
+            onFocused = { item ->
+                loadSeriesBackdrop(item)
+                val targetY = (txtHeroSeriesInfo.top - (56 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+                if (paneHomeScroll.scrollY < targetY - 12) {
+                    paneHomeScroll.smoothScrollTo(0, targetY)
+                }
+            },
             onClick = { item -> launchShow(item) },
             onSeeAllClick = {
                 returningFromExternalApp = true
@@ -3410,6 +3452,195 @@ class MainActivity : Activity() {
         if (needed.isNotEmpty()) {
             requestPermissions(needed.toTypedArray(), REQ_NET_BT_PERMS)
         }
+    }
+
+    private fun wireContinueWatchingHero() {
+        btnHeroPrev.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it, 0.7f)
+            stepHeroCarousel(-1)
+        }
+        btnHeroNext.setOnClickListener {
+            FluidViewPhysics.kickEnergy(it, 0.7f)
+            stepHeroCarousel(1)
+        }
+        btnHeroResume.setOnClickListener {
+            soundEngine.playClick()
+            FluidViewPhysics.kickEnergy(it, 0.8f)
+            launchContinueWatching(continueWatchingItems.getOrNull(activeHeroIndex))
+        }
+        btnHeroResume.setOnFocusChangeListener { v, focused ->
+            if (focused) {
+                soundEngine.playFocus()
+                paneHomeScroll.smoothScrollTo(0, 0)
+            }
+            FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
+        }
+        btnHeroResume.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        stepHeroCarousel(-1)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        stepHeroCarousel(1)
+                        true
+                    }
+                    else -> false
+                }
+            } else {
+                false
+            }
+        }
+        btnHeroPrev.setOnFocusChangeListener { v, focused ->
+            if (focused) soundEngine.playFocus()
+            FluidViewPhysics.springScale(v, if (focused) 1.08f else 1.0f)
+        }
+        btnHeroNext.setOnFocusChangeListener { v, focused ->
+            if (focused) soundEngine.playFocus()
+            FluidViewPhysics.springScale(v, if (focused) 1.08f else 1.0f)
+        }
+    }
+
+    private fun refreshContinueWatching(triggerBackdrop: Boolean = false) {
+        val next = ContinueWatchingHelper.buildItems(
+            log = recommendations.log.value,
+            fallbackShows = ShowCatalog.items,
+            maxItems = ContinueWatchingHelper.DEFAULT_COUNT
+        )
+        continueWatchingItems = next
+        if (next.isEmpty()) {
+            activeHeroIndex = 0
+            continueWatchingHero.visibility = View.GONE
+            return
+        }
+        continueWatchingHero.visibility = View.VISIBLE
+        if (activeHeroIndex !in next.indices) activeHeroIndex = 0
+        renderHeroSlide(animateDir = 0, loadBackdrop = triggerBackdrop)
+    }
+
+    private fun stepHeroCarousel(delta: Int) {
+        if (continueWatchingItems.size <= 1) return
+        soundEngine.playFocus()
+        activeHeroIndex = ContinueWatchingHelper.wrapIndex(activeHeroIndex, delta, continueWatchingItems.size)
+        renderHeroSlide(animateDir = if (delta >= 0) 1 else -1, loadBackdrop = true)
+    }
+
+    private fun renderHeroSlide(animateDir: Int, loadBackdrop: Boolean) {
+        val item = continueWatchingItems.getOrNull(activeHeroIndex) ?: return
+        val total = continueWatchingItems.size
+        txtHeroEyebrow.text = "${strings.continueWatching.uppercase(Locale.getDefault())}  ·  ${activeHeroIndex + 1} / $total"
+        txtHeroTitle.text = item.title
+        txtHeroMeta.text = item.subtitle
+        pbHeroProgress.progress = item.progressPercent.coerceIn(0, 100)
+        btnHeroResume.text = strings.heroResume
+        txtHeroScrollCue.text = strings.heroScrollDownHint
+
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val activeDotColor = if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198)
+        val idleDotColor = if (isLight) Color.argb(90, 15, 23, 42) else Color.argb(110, 255, 255, 255)
+        heroDotsRow.removeAllViews()
+        continueWatchingItems.forEachIndexed { idx, _ ->
+            val active = idx == activeHeroIndex
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(if (active) activeDotColor else idleDotColor)
+                    cornerRadius = 999f * d
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ((if (active) 24 else 7) * d).toInt(),
+                    ((if (active) 6 else 7) * d).toInt()
+                ).apply { marginEnd = (6 * d).toInt() }
+                isClickable = true
+                setOnClickListener {
+                    if (idx != activeHeroIndex) {
+                        val dir = if (idx > activeHeroIndex) 1 else -1
+                        soundEngine.playFocus()
+                        activeHeroIndex = idx
+                        renderHeroSlide(animateDir = dir, loadBackdrop = true)
+                    }
+                }
+            }
+            heroDotsRow.addView(dot)
+        }
+
+        if (animateDir != 0) {
+            heroSlideContent.animate().cancel()
+            heroSlideContent.translationX = animateDir * 28f * d
+            heroSlideContent.alpha = 0.25f
+            heroSlideContent.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(200L)
+                .start()
+        }
+
+        if (loadBackdrop) {
+            val card = item.fallbackShow ?: ShowCardItem(
+                id = item.id,
+                rank = activeHeroIndex + 1,
+                title = item.title,
+                query = item.query,
+                meta = item.subtitle,
+                targetAppHints = emptyList(),
+                colorTop = Color.rgb(22, 34, 52),
+                colorBottom = Color.rgb(8, 12, 20),
+                accent = activeDotColor
+            )
+            loadSeriesBackdrop(card)
+        }
+    }
+
+    private fun applyHeroCarouselTheme(isLight: Boolean, matte: Boolean) {
+        val primaryText = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+        val secondaryText = if (isLight) Color.rgb(51, 65, 85) else Color.rgb(203, 213, 225)
+        val accentText = if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198)
+        val shadow = if (isLight) Color.argb(110, 255, 255, 255) else Color.argb(210, 0, 0, 0)
+
+        txtHeroEyebrow.setTextColor(accentText)
+        txtHeroTitle.setTextColor(primaryText)
+        txtHeroTitle.setShadowLayer(10f, 0f, 2f, shadow)
+        txtHeroMeta.setTextColor(secondaryText)
+        txtHeroScrollCue.setTextColor(secondaryText)
+        pbHeroProgress.progressTintList = android.content.res.ColorStateList.valueOf(accentText)
+        pbHeroProgress.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(
+            if (isLight) Color.argb(55, 15, 23, 42) else Color.argb(72, 255, 255, 255)
+        )
+
+        val d = resources.displayMetrics.density
+        if (matte) {
+            btnHeroResume.background = RecsUi.rounded(accentText, 12f * d)
+            btnHeroResume.setTextColor(if (isLight) Color.WHITE else Color.rgb(8, 17, 14))
+            val btnBg = if (isLight) Color.rgb(226, 232, 240) else Color.rgb(35, 41, 54)
+            btnHeroPrev.background = RecsUi.rounded(btnBg, 10f * d)
+            btnHeroNext.background = RecsUi.rounded(btnBg, 10f * d)
+        } else {
+            btnHeroResume.setBackgroundResource(if (isLight) R.drawable.nav_tab_active_light_bg else R.drawable.nav_tab_active_bg)
+            btnHeroResume.setTextColor(if (isLight) Color.WHITE else Color.rgb(14, 16, 20))
+            btnHeroPrev.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+            btnHeroNext.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+        }
+        btnHeroPrev.setTextColor(primaryText)
+        btnHeroNext.setTextColor(primaryText)
+        if (continueWatchingItems.isNotEmpty()) {
+            renderHeroSlide(animateDir = 0, loadBackdrop = false)
+        }
+    }
+
+    private fun launchContinueWatching(item: ContinueWatchingItem?) {
+        if (item == null) return
+        if (item.recTitle != null && recommendations.open(item.recTitle)) {
+            returningFromExternalApp = true
+            return
+        }
+        if (item.fallbackShow != null) {
+            launchShow(item.fallbackShow)
+            return
+        }
+        val url = BrowserAddress.resolve(item.title)
+        returningFromExternalApp = true
+        startActivity(BrowserActivity.intent(this, url))
     }
 
     private fun launchShow(item: ShowCardItem) {

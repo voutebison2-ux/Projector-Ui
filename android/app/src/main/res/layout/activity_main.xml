@@ -346,14 +346,148 @@
                         android:orientation="vertical"
                         android:paddingHorizontal="8dp"
                         android:paddingTop="14dp"
-                        android:paddingBottom="20dp">
+                        android:paddingBottom="28dp">
 
-                        <!-- Section 1: Recommended Shows -->
+                        <!-- Section 0: Continue Watching Hero Carousel (5 slides) -->
+                        <LinearLayout
+                            android:id="@+id/continueWatchingHero"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="vertical"
+                            android:paddingTop="132dp"
+                            android:paddingBottom="24dp">
+
+                            <LinearLayout
+                                android:id="@+id/heroSlideContent"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/txtHeroEyebrow"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:letterSpacing="0.10"
+                                    android:text="CONTINUE WATCHING  ·  1 / 5"
+                                    android:textColor="#8EE1C6"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/txtHeroTitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:maxLines="2"
+                                    android:shadowColor="#CC000000"
+                                    android:shadowDy="2"
+                                    android:shadowRadius="10"
+                                    android:text="Suits"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="34sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/txtHeroMeta"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:maxLines="1"
+                                    android:shadowColor="#B0000000"
+                                    android:shadowDy="1"
+                                    android:shadowRadius="6"
+                                    android:text="Drama · Legal"
+                                    android:textColor="#CBD5E1"
+                                    android:textSize="13.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pbHeroProgress"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="220dp"
+                                    android:layout_height="4dp"
+                                    android:layout_marginTop="10dp"
+                                    android:max="100"
+                                    android:progress="64"
+                                    android:progressBackgroundTint="#48FFFFFF"
+                                    android:progressTint="#8EE1C6" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="14dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/btnHeroPrev"
+                                    android:layout_width="36dp"
+                                    android:layout_height="36dp"
+                                    android:layout_marginEnd="8dp"
+                                    android:background="@drawable/settings_row_bg"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:text="‹"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btnHeroResume"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="40dp"
+                                    android:layout_marginEnd="8dp"
+                                    android:background="@drawable/nav_tab_active_bg"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:paddingHorizontal="20dp"
+                                    android:text="▶ Resume"
+                                    android:textColor="#0E1014"
+                                    android:textSize="13.5sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btnHeroNext"
+                                    android:layout_width="36dp"
+                                    android:layout_height="36dp"
+                                    android:layout_marginEnd="14dp"
+                                    android:background="@drawable/settings_row_bg"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:text="›"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <LinearLayout
+                                    android:id="@+id/heroDotsRow"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/txtHeroScrollCue"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="24dp"
+                                android:text="↓ Recommended Shows"
+                                android:textColor="#94A3B8"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <!-- Section 1: Recommended Shows (generous top space so backdrop banner breathes) -->
                         <TextView
                             android:id="@+id/txtHeroSeriesInfo"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="64dp"
                             android:layout_marginBottom="2dp"
                             android:text="Suits  ·  Drama, Legal"
                             android:textColor="#CBD5E1"

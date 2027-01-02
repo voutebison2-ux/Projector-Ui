@@ -281,6 +281,9 @@ data class PicStrings(
     val apkInstallFailed: String get() = if (fr) "Impossible de lancer l'installeur APK (autorisez les sources inconnues)" else "Could not launch APK installer (allow Unknown Sources if prompted)"
     val wifiAutoScanning: String get() = if (fr) "Scan Wi-Fi automatique…" else "Auto-scanning nearby Wi-Fi…"
     val btAutoScanning: String get() = if (fr) "Scan Bluetooth automatique…" else "Auto-scanning nearby Bluetooth…"
+    val continueWatching: String get() = if (fr) "Reprendre la lecture" else "Continue Watching"
+    val heroResume: String get() = if (fr) "▶ Reprendre" else "▶ Resume"
+    val heroScrollDownHint: String get() = if (fr) "↓ Séries recommandées" else "↓ Recommended Shows"
 }
 
 object AppStrings {
