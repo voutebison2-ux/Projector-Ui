@@ -738,6 +738,29 @@ class RecommendationsActivity : Activity() {
                 shownSeenThisVisit[card.title.id] = card.seen?.fromEvidence == true
             }
             holder.bind(card)
+            holder.itemView.setOnKeyListener { v, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when {
+                        keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && position == cards.lastIndex -> {
+                            v.animate().cancel()
+                            v.animate().translationX(-6f * resources.displayMetrics.density).setDuration(80L)
+                                .withEndAction { v.animate().translationX(0f).setDuration(120L).start() }
+                                .start()
+                            true
+                        }
+                        keyCode == KeyEvent.KEYCODE_DPAD_LEFT && position == 0 -> {
+                            v.animate().cancel()
+                            v.animate().translationX(6f * resources.displayMetrics.density).setDuration(80L)
+                                .withEndAction { v.animate().translationX(0f).setDuration(120L).start() }
+                                .start()
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
         }
 
         override fun onViewRecycled(holder: CardHolder) {

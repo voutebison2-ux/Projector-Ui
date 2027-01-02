@@ -173,6 +173,7 @@ class MainActivity : Activity() {
     private lateinit var homeHeaderRow: View
     private lateinit var matteDummyBackdrop: View
     private lateinit var btnSearchBubble: View
+    private lateinit var glassSearchBubble: LiquidGlassView
     private lateinit var imgSearchBubbleIcon: ImageView
     private lateinit var expandedSearchBar: View
     private lateinit var imgExpandedSearchIcon: ImageView
@@ -270,13 +271,12 @@ class MainActivity : Activity() {
     private lateinit var txtHeroTitle: TextView
     private lateinit var txtHeroMeta: TextView
     private lateinit var pbHeroProgress: ProgressBar
-    private lateinit var btnHeroPrev: TextView
     private lateinit var btnHeroResume: TextView
-    private lateinit var btnHeroNext: TextView
     private lateinit var heroDotsRow: LinearLayout
     private lateinit var txtHeroScrollCue: TextView
     private var continueWatchingItems: List<ContinueWatchingItem> = emptyList()
     private var activeHeroIndex: Int = 0
+    private var homeScrollAnimator: android.animation.ObjectAnimator? = null
     private lateinit var txtWallpaperCount: TextView
     private lateinit var homeHdmiRow: LinearLayout
     private lateinit var hdmiContainer: LinearLayout
@@ -529,6 +529,10 @@ class MainActivity : Activity() {
             lastDynamicInteractionMs = SystemClock.uptimeMillis()
             homeScrollParallaxY = -(scrollY / 500f).coerceIn(0f, 0.65f)
             applyHomeBackdropParallax(0f, 0f)
+            val fadeRange = (txtHeroSeriesInfo.top.takeIf { it > 0 } ?: 260).toFloat()
+            val progress = (scrollY / fadeRange).coerceIn(0f, 1f)
+            continueWatchingHero.alpha = 1f - (0.72f * progress)
+            continueWatchingHero.translationY = -18f * resources.displayMetrics.density * progress
         }
         homeContainer.setOnGenericMotionListener { v, event ->
             if (event.action == MotionEvent.ACTION_HOVER_MOVE &&
@@ -553,9 +557,7 @@ class MainActivity : Activity() {
         txtHeroTitle = findViewById(R.id.txtHeroTitle)
         txtHeroMeta = findViewById(R.id.txtHeroMeta)
         pbHeroProgress = findViewById(R.id.pbHeroProgress)
-        btnHeroPrev = findViewById(R.id.btnHeroPrev)
         btnHeroResume = findViewById(R.id.btnHeroResume)
-        btnHeroNext = findViewById(R.id.btnHeroNext)
         heroDotsRow = findViewById(R.id.heroDotsRow)
         txtHeroScrollCue = findViewById(R.id.txtHeroScrollCue)
         wireContinueWatchingHero()
@@ -631,6 +633,7 @@ class MainActivity : Activity() {
         homeHeaderRow = findViewById(R.id.homeHeaderRow)
         matteDummyBackdrop = findViewById(R.id.matteDummyBackdrop)
         btnSearchBubble = findViewById(R.id.btnSearchBubble)
+        glassSearchBubble = findViewById(R.id.glassSearchBubble)
         imgSearchBubbleIcon = findViewById(R.id.imgSearchBubbleIcon)
         expandedSearchBar = findViewById(R.id.expandedSearchBar)
         imgExpandedSearchIcon = findViewById(R.id.imgExpandedSearchIcon)
@@ -798,7 +801,7 @@ class MainActivity : Activity() {
         }
         val radius = when {
             glass in pinGlassViews && glass !== glassPinDisplay && glass !== glassSwitchChallenge -> 999f * d
-            glass === glassNavRail || glass === glassProximityBadge ||
+            glass === glassNavRail || glass === glassSearchBubble || glass === glassProximityBadge ||
                 glass === glassLockActions || glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
             else -> 14f * d
         }
@@ -817,67 +820,18 @@ class MainActivity : Activity() {
     }
 
     private fun applySearchBubbleStyle(isLight: Boolean, matte: Boolean, focused: Boolean) {
-        val d = resources.displayMetrics.density
-        val bgColor: Int
-        val strokeColor: Int
-        val strokePx: Int
         val iconColor: Int
-
         when {
-            matte && isLight && focused -> {
-                bgColor = Color.rgb(13, 148, 136)
-                strokeColor = Color.rgb(13, 148, 136)
-                strokePx = 0
-                iconColor = Color.WHITE
-            }
-            matte && isLight -> {
-                bgColor = Color.WHITE
-                strokeColor = Color.rgb(203, 213, 225)
-                strokePx = (1.2f * d).toInt().coerceAtLeast(1)
-                iconColor = Color.rgb(15, 23, 42)
-            }
-            matte && focused -> {
-                bgColor = Color.rgb(142, 225, 198)
-                strokeColor = Color.rgb(142, 225, 198)
-                strokePx = 0
-                iconColor = Color.rgb(8, 17, 14)
-            }
-            matte -> {
-                bgColor = Color.rgb(35, 41, 54)
-                strokeColor = Color.argb(60, 255, 255, 255)
-                strokePx = (1f * d).toInt().coerceAtLeast(1)
-                iconColor = Color.WHITE
-            }
-            isLight && focused -> {
-                bgColor = Color.argb(248, 255, 255, 255)
-                strokeColor = Color.rgb(13, 148, 136)
-                strokePx = (2f * d).toInt().coerceAtLeast(2)
-                iconColor = Color.rgb(13, 148, 136)
-            }
-            isLight -> {
-                bgColor = Color.argb(230, 255, 255, 255)
-                strokeColor = Color.rgb(203, 213, 225)
-                strokePx = (1.3f * d).toInt().coerceAtLeast(1)
-                iconColor = Color.rgb(15, 23, 42)
-            }
             focused -> {
-                bgColor = Color.argb(190, 51, 65, 85)
-                strokeColor = Color.rgb(142, 225, 198)
-                strokePx = (2f * d).toInt().coerceAtLeast(2)
-                iconColor = Color.rgb(142, 225, 198)
+                btnSearchBubble.setBackgroundResource(
+                    if (isLight && !matte) R.drawable.nav_tab_active_light_bg else R.drawable.nav_tab_active_bg
+                )
+                iconColor = if (isLight && !matte) Color.WHITE else Color.rgb(14, 16, 20)
             }
             else -> {
-                bgColor = Color.argb(145, 30, 41, 59)
-                strokeColor = Color.argb(135, 255, 255, 255)
-                strokePx = (1.3f * d).toInt().coerceAtLeast(1)
-                iconColor = Color.WHITE
+                btnSearchBubble.setBackgroundResource(R.drawable.nav_tab_idle_bg)
+                iconColor = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
             }
-        }
-
-        btnSearchBubble.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(bgColor)
-            if (strokePx > 0) setStroke(strokePx, strokeColor)
         }
         imgSearchBubbleIcon.setColorFilter(iconColor)
     }
@@ -901,7 +855,7 @@ class MainActivity : Activity() {
                 12f * resources.displayMetrics.density
             )
             (listOf(
-                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+                glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
                 glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
@@ -1077,7 +1031,7 @@ class MainActivity : Activity() {
         txtSettingsSubtitle.setShadowLayer(6f, 0f, 1.5f, shadowColor)
 
         val limits = engine.debugLimits.value
-        (listOf(glassNavRail, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
+        (listOf(glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail) + dynamicHomeGlassCards).forEach {
             applyBendParamsTo(it, limits)
         }
         applyOverlayThemes(isLight, isCleanMatte())
@@ -1245,7 +1199,7 @@ class MainActivity : Activity() {
 
     private fun applyDebugLimits(limits: DebugLimitsConfig) {
         val allGlass = listOf(
-            glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+            glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
             glassProximityBadge, glassLockMedia,
             glassLockActions, glassEditorDock
         ) + dynamicHomeGlassCards
@@ -1269,6 +1223,7 @@ class MainActivity : Activity() {
 
     private fun setupLiquidGlass() {
         configureLiveGlass(glassNavRail, homeBackdropLayer, pressScale = 1.02f, dynamic = false)
+        configureLiveGlass(glassSearchBubble, homeBackdropLayer, pressScale = 1.02f, dynamic = false)
         configureLiveGlass(glassSettingsSidebar, homeBackdropLayer, pressScale = 1.01f, dynamic = false)
         configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f, dynamic = false)
         glassSettingsDetail.enablePressEffect = false
@@ -1299,7 +1254,7 @@ class MainActivity : Activity() {
         }
         if (isCleanMatte()) {
             (listOf(
-                glassNavRail, glassSettingsSidebar, glassSettingsDetail,
+                glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
                 glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
@@ -1682,12 +1637,21 @@ class MainActivity : Activity() {
             showSeeAllCard = true,
             totalCatalogCount = ShowCatalog.allItems.size,
             bindCard = showCardBinder,
-            onFocused = { item ->
+            onFocused = { item, _ ->
                 loadSeriesBackdrop(item)
                 val targetY = (txtHeroSeriesInfo.top - (56 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
                 if (paneHomeScroll.scrollY < targetY - 12) {
-                    paneHomeScroll.smoothScrollTo(0, targetY)
+                    smoothScrollHomeTo(targetY)
                 }
+            },
+            onUpPressed = { pos ->
+                if (ContinueWatchingHelper.shouldReturnToCarouselOnUp(pos)) {
+                    smoothScrollHomeTo(0)
+                    btnHeroResume.requestFocus()
+                } else {
+                    navTabs[currentTab]?.requestFocus()
+                }
+                true
             },
             onClick = { item -> launchShow(item) },
             onSeeAllClick = {
@@ -1707,7 +1671,7 @@ class MainActivity : Activity() {
             showSeeAllCard = false,
             totalCatalogCount = ShowCatalog.allItems.size,
             bindCard = showCardBinder,
-            onFocused = { item -> loadSeriesBackdrop(item) },
+            onFocused = { item, _ -> loadSeriesBackdrop(item) },
             onClick = { item ->
                 hideAllShowsOverlay()
                 launchShow(item)
@@ -1807,6 +1771,7 @@ class MainActivity : Activity() {
                 if (focused) soundEngine.playFocus()
                 FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
                 glassNavRail.invalidate()
+            glassSearchBubble.invalidate()
             }
         }
     }
@@ -2906,6 +2871,7 @@ class MainActivity : Activity() {
                 depthHomeBackdrop.setLayers(backdrop, null)
                 depthHomeBackdrop.animate().alpha(0.88f).setDuration(360).setUpdateListener {
                     glassNavRail.invalidate()
+            glassSearchBubble.invalidate()
                     if (currentTab == HomeTab.SETTINGS) {
                         glassSettingsSidebar.invalidate()
                         glassSettingsDetail.invalidate()
@@ -2929,6 +2895,7 @@ class MainActivity : Activity() {
                 .setDuration(380)
                 .setUpdateListener {
                     glassNavRail.invalidate()
+            glassSearchBubble.invalidate()
                     if (currentTab == HomeTab.SETTINGS) {
                         glassSettingsSidebar.invalidate()
                         glassSettingsDetail.invalidate()
@@ -3281,24 +3248,42 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun smoothScrollHomeTo(targetY: Int) {
+        homeScrollAnimator?.cancel()
+        val start = paneHomeScroll.scrollY
+        val clamped = targetY.coerceAtLeast(0)
+        if (start == clamped) return
+        homeScrollAnimator = android.animation.ObjectAnimator.ofInt(paneHomeScroll, "scrollY", start, clamped).apply {
+            duration = 320L
+            interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+            start()
+        }
+    }
+
+    private fun isContinueItemPlayable(item: ContinueWatchingItem): Boolean {
+        val installedPkgs = engine.launcher.state.value.apps.mapTo(HashSet()) { it.packageName }
+        val installedCodes = InstalledAppResolver.resolveInstalledServices(this, recommendations)
+            .keys.mapTo(HashSet()) { it.code }
+        val connectedCodes = recommendations.log.value.connections.keys
+        return ContinueWatchingHelper.isPlayable(item, installedPkgs, installedCodes, connectedCodes)
+    }
+
     private fun wireContinueWatchingHero() {
-        btnHeroPrev.setOnClickListener {
-            FluidViewPhysics.kickEnergy(it, 0.7f)
-            stepHeroCarousel(-1)
-        }
-        btnHeroNext.setOnClickListener {
-            FluidViewPhysics.kickEnergy(it, 0.7f)
-            stepHeroCarousel(1)
-        }
         btnHeroResume.setOnClickListener {
+            val item = continueWatchingItems.getOrNull(activeHeroIndex) ?: return@setOnClickListener
+            if (!isContinueItemPlayable(item)) {
+                soundEngine.playBack()
+                showToast(strings.unavailableForSubscriptions)
+                return@setOnClickListener
+            }
             soundEngine.playClick()
             FluidViewPhysics.kickEnergy(it, 0.8f)
-            launchContinueWatching(continueWatchingItems.getOrNull(activeHeroIndex))
+            launchContinueWatching(item)
         }
         btnHeroResume.setOnFocusChangeListener { v, focused ->
             if (focused) {
                 soundEngine.playFocus()
-                paneHomeScroll.smoothScrollTo(0, 0)
+                smoothScrollHomeTo(0)
             }
             FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
         }
@@ -3313,19 +3298,18 @@ class MainActivity : Activity() {
                         stepHeroCarousel(1)
                         true
                     }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val targetY = (txtHeroSeriesInfo.top - (56 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+                        smoothScrollHomeTo(targetY)
+                        val rv = findViewById<RecyclerView>(R.id.rvShows)
+                        rv.findViewHolderForAdapterPosition(0)?.itemView?.findViewById<View>(R.id.cardPoster)?.requestFocus()
+                        true
+                    }
                     else -> false
                 }
             } else {
                 false
             }
-        }
-        btnHeroPrev.setOnFocusChangeListener { v, focused ->
-            if (focused) soundEngine.playFocus()
-            FluidViewPhysics.springScale(v, if (focused) 1.08f else 1.0f)
-        }
-        btnHeroNext.setOnFocusChangeListener { v, focused ->
-            if (focused) soundEngine.playFocus()
-            FluidViewPhysics.springScale(v, if (focused) 1.08f else 1.0f)
         }
     }
 
@@ -3356,16 +3340,33 @@ class MainActivity : Activity() {
     private fun renderHeroSlide(animateDir: Int, loadBackdrop: Boolean) {
         val item = continueWatchingItems.getOrNull(activeHeroIndex) ?: return
         val total = continueWatchingItems.size
+        val playable = isContinueItemPlayable(item)
         txtHeroEyebrow.text = "${strings.continueWatching.uppercase(Locale.getDefault())}  ·  ${activeHeroIndex + 1} / $total"
         txtHeroTitle.text = item.title
         txtHeroMeta.text = item.subtitle
         pbHeroProgress.progress = item.progressPercent.coerceIn(0, 100)
-        btnHeroResume.text = strings.heroResume
+        btnHeroResume.text = if (playable) strings.heroResume else strings.unavailableForSubscriptions
         txtHeroScrollCue.text = strings.heroScrollDownHint
 
         val d = resources.displayMetrics.density
         val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
-        val activeDotColor = if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198)
+        val matte = isCleanMatte()
+        val accentText = if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198)
+        if (playable) {
+            if (matte) {
+                btnHeroResume.background = RecsUi.rounded(accentText, 12f * d)
+                btnHeroResume.setTextColor(if (isLight) Color.WHITE else Color.rgb(8, 17, 14))
+            } else {
+                btnHeroResume.setBackgroundResource(if (isLight) R.drawable.nav_tab_active_light_bg else R.drawable.nav_tab_active_bg)
+                btnHeroResume.setTextColor(if (isLight) Color.WHITE else Color.rgb(14, 16, 20))
+            }
+        } else {
+            val mutedBg = if (isLight) Color.argb(175, 226, 232, 240) else Color.argb(135, 30, 41, 59)
+            btnHeroResume.background = RecsUi.rounded(mutedBg, if (matte) 12f * d else 999f * d)
+            btnHeroResume.setTextColor(if (isLight) Color.rgb(71, 85, 105) else Color.rgb(203, 213, 225))
+        }
+
+        val activeDotColor = accentText
         val idleDotColor = if (isLight) Color.argb(90, 15, 23, 42) else Color.argb(110, 255, 255, 255)
         heroDotsRow.removeAllViews()
         continueWatchingItems.forEachIndexed { idx, _ ->
@@ -3435,21 +3436,6 @@ class MainActivity : Activity() {
             if (isLight) Color.argb(55, 15, 23, 42) else Color.argb(72, 255, 255, 255)
         )
 
-        val d = resources.displayMetrics.density
-        if (matte) {
-            btnHeroResume.background = RecsUi.rounded(accentText, 12f * d)
-            btnHeroResume.setTextColor(if (isLight) Color.WHITE else Color.rgb(8, 17, 14))
-            val btnBg = if (isLight) Color.rgb(226, 232, 240) else Color.rgb(35, 41, 54)
-            btnHeroPrev.background = RecsUi.rounded(btnBg, 10f * d)
-            btnHeroNext.background = RecsUi.rounded(btnBg, 10f * d)
-        } else {
-            btnHeroResume.setBackgroundResource(if (isLight) R.drawable.nav_tab_active_light_bg else R.drawable.nav_tab_active_bg)
-            btnHeroResume.setTextColor(if (isLight) Color.WHITE else Color.rgb(14, 16, 20))
-            btnHeroPrev.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
-            btnHeroNext.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
-        }
-        btnHeroPrev.setTextColor(primaryText)
-        btnHeroNext.setTextColor(primaryText)
         if (continueWatchingItems.isNotEmpty()) {
             renderHeroSlide(animateDir = 0, loadBackdrop = false)
         }
@@ -3457,17 +3443,31 @@ class MainActivity : Activity() {
 
     private fun launchContinueWatching(item: ContinueWatchingItem?) {
         if (item == null) return
-        if (item.recTitle != null && recommendations.open(item.recTitle)) {
-            returningFromExternalApp = true
+        if (!isContinueItemPlayable(item)) {
+            showToast(strings.unavailableForSubscriptions)
             return
+        }
+        val recTitle = item.recTitle
+        if (recTitle != null) {
+            val installedMap = InstalledAppResolver.resolveInstalledServices(this, recommendations)
+            val svc = installedMap.keys.firstOrNull { it.code in recTitle.services }
+            val pkg = svc?.let { installedMap[it] }
+            if (svc != null && pkg != null &&
+                InstalledAppResolver.openTitleInInstalledApp(this, recommendations, svc, pkg, recTitle)
+            ) {
+                returningFromExternalApp = true
+                return
+            }
+            if (recommendations.open(recTitle)) {
+                returningFromExternalApp = true
+                return
+            }
         }
         if (item.fallbackShow != null) {
             launchShow(item.fallbackShow)
             return
         }
-        val url = BrowserAddress.resolve(item.title)
-        returningFromExternalApp = true
-        startActivity(BrowserActivity.intent(this, url))
+        showToast(strings.unavailableForSubscriptions)
     }
 
     private fun launchShow(item: ShowCardItem) {
@@ -4563,11 +4563,40 @@ class MainActivity : Activity() {
             val imgBanner = card.findViewById<ImageView>(R.id.imgAppBanner)
             val imgIcon = card.findViewById<ImageView>(R.id.imgAppIcon)
             val txtLabel = card.findViewById<TextView>(R.id.txtAppLabel)
+            val builtinRow = card.findViewById<View>(R.id.builtinRow)
+            val imgBuiltinIcon = card.findViewById<ImageView>(R.id.imgBuiltinIcon)
+            val txtBuiltinLabel = card.findViewById<TextView>(R.id.txtBuiltinLabel)
             val scrim = txtLabel.parent as? View
 
-            txtLabel.text = AppStrings.builtinLabel(app.packageName, app.label, strings.language)
+            val displayLabel = AppStrings.builtinLabel(app.packageName, app.label, strings.language)
+            txtLabel.text = displayLabel
             val visual = engine.launcher.getAppVisual(app.packageName, prefs.iconStyle, isLight)
-            if (visual.isBanner && visual.drawable != null) {
+            val isHorizontalBuiltin = (BuiltinApps.isBuiltin(app.packageName) || WebAppUrl.isWebApp(app.packageName)) && !visual.isBanner
+            if (isHorizontalBuiltin) {
+                imgBanner.visibility = View.GONE
+                imgIcon.visibility = View.GONE
+                scrim?.visibility = View.GONE
+                tintBg.visibility = View.VISIBLE
+                tintBg.setBackgroundColor(
+                    when {
+                        matte && isLight -> Color.WHITE
+                        matte -> Color.rgb(35, 41, 54)
+                        else -> visual.dominantColor
+                    }
+                )
+                builtinRow.visibility = View.VISIBLE
+                txtBuiltinLabel.text = displayLabel
+                val fg = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+                txtBuiltinLabel.setTextColor(fg)
+                imgBuiltinIcon.setImageDrawable(visual.drawable)
+                if (!engine.iconManager.hasCustomIcon(app.packageName) && prefs.iconStyle == AppIconStyle.ORIGINAL) {
+                    imgBuiltinIcon.setColorFilter(fg)
+                } else {
+                    imgBuiltinIcon.clearColorFilter()
+                }
+            } else if (visual.isBanner && visual.drawable != null) {
+                builtinRow.visibility = View.GONE
+                scrim?.visibility = View.VISIBLE
                 imgBanner.setImageDrawable(visual.drawable)
                 imgBanner.visibility = View.VISIBLE
                 imgIcon.visibility = View.GONE
@@ -4575,6 +4604,8 @@ class MainActivity : Activity() {
                 scrim?.setBackgroundResource(R.drawable.app_card_label_scrim)
                 txtLabel.setTextColor(Color.WHITE)
             } else {
+                builtinRow.visibility = View.GONE
+                scrim?.visibility = View.VISIBLE
                 imgBanner.visibility = View.GONE
                 tintBg.visibility = View.VISIBLE
                 tintBg.setBackgroundColor(
@@ -5338,9 +5369,10 @@ class MainActivity : Activity() {
         private val showSeeAllCard: Boolean,
         private val totalCatalogCount: Int,
         private val bindCard: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit,
-        private val onFocused: (ShowCardItem) -> Unit,
+        private val onFocused: (ShowCardItem, Int) -> Unit,
         private val onClick: (ShowCardItem) -> Unit,
-        private val onSeeAllClick: () -> Unit
+        private val onSeeAllClick: () -> Unit,
+        private val onUpPressed: ((Int) -> Boolean)? = null
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         override fun getItemViewType(position: Int): Int {
@@ -5358,9 +5390,9 @@ class MainActivity : Activity() {
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             if (holder is SeeAllViewHolder) {
-                holder.bind(totalCatalogCount, onSeeAllClick)
+                holder.bind(position, totalCatalogCount, onSeeAllClick, onUpPressed)
             } else if (holder is ShowViewHolder) {
-                holder.bind(items[position], bindCard, onFocused, onClick)
+                holder.bind(position, items[position], bindCard, onFocused, onClick, onUpPressed)
             }
         }
 
@@ -5370,10 +5402,17 @@ class MainActivity : Activity() {
             private val cardSeeAll: View = itemView.findViewById(R.id.cardSeeAll)
             private val txtCount: TextView = itemView.findViewById(R.id.txtSeeAllCount)
 
-            fun bind(totalCount: Int, onClick: () -> Unit) {
+            fun bind(position: Int, totalCount: Int, onClick: () -> Unit, onUpPressed: ((Int) -> Boolean)?) {
                 txtCount.text = "$totalCount shows"
                 cardSeeAll.setOnFocusChangeListener { v, focused ->
                     FluidViewPhysics.springScale(v, if (focused) 1.09f else 1.0f, if (focused) 0.9f else 0f)
+                }
+                cardSeeAll.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP && onUpPressed != null) {
+                        onUpPressed(position)
+                    } else {
+                        false
+                    }
                 }
                 cardSeeAll.setOnClickListener { v ->
                     FluidViewPhysics.kickEnergy(v, 0.9f)
@@ -5401,10 +5440,12 @@ class MainActivity : Activity() {
             }
 
             fun bind(
+                position: Int,
                 item: ShowCardItem,
                 bindCard: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit,
-                onFocused: (ShowCardItem) -> Unit,
-                onClick: (ShowCardItem) -> Unit
+                onFocused: (ShowCardItem, Int) -> Unit,
+                onClick: (ShowCardItem) -> Unit,
+                onUpPressed: ((Int) -> Boolean)?
             ) {
                 txtRank.rankText = item.rank.toString()
                 txtShowTitle.text = item.title
@@ -5417,7 +5458,14 @@ class MainActivity : Activity() {
                     popOutPosterView.setFocusedPop(focused)
                     if (focused) {
                         popOutPosterView.setParallaxInput(0.36f, -0.24f)
-                        onFocused(item)
+                        onFocused(item, position)
+                    }
+                }
+                cardPoster.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP && onUpPressed != null) {
+                        onUpPressed(position)
+                    } else {
+                        false
                     }
                 }
                 cardPoster.setOnGenericMotionListener { v, event ->
@@ -5478,6 +5526,9 @@ class MainActivity : Activity() {
             private val tintBg: View? = itemView.findViewById(R.id.appCardTintBg)
             private val imgBanner: ImageView? = itemView.findViewById(R.id.imgAppBanner)
             private val imgIcon: ImageView = itemView.findViewById(R.id.imgAppIcon)
+            private val builtinRow: View? = itemView.findViewById(R.id.builtinRow)
+            private val imgBuiltinIcon: ImageView? = itemView.findViewById(R.id.imgBuiltinIcon)
+            private val txtBuiltinLabel: TextView? = itemView.findViewById(R.id.txtBuiltinLabel)
             private val txtLabel: TextView = itemView.findViewById(R.id.txtAppLabel)
             private val txtPinBadge: TextView? = itemView.findViewById(R.id.txtAppPinBadge)
             private val labelScrim: View? = txtLabel.parent as? View
@@ -5501,10 +5552,31 @@ class MainActivity : Activity() {
                 onClick: (AppEntry) -> Unit,
                 onLongClick: (AppEntry) -> Unit
             ) {
-                txtLabel.text = labelProvider(entry)
+                val displayLabel = labelProvider(entry)
+                txtLabel.text = displayLabel
                 txtPinBadge?.visibility = if (entry.isPinned) View.VISIBLE else View.GONE
                 val visual = visualProvider(entry.packageName)
-                if (visual.isBanner && visual.drawable != null) {
+                val isHorizontalBuiltin = (BuiltinApps.isBuiltin(entry.packageName) || WebAppUrl.isWebApp(entry.packageName)) && !visual.isBanner
+                if (isHorizontalBuiltin && builtinRow != null && imgBuiltinIcon != null && txtBuiltinLabel != null) {
+                    imgBanner?.visibility = View.GONE
+                    imgIcon.visibility = View.GONE
+                    labelScrim?.visibility = View.GONE
+                    tintBg?.visibility = View.VISIBLE
+                    val bgColor = when {
+                        isMatte && isLight -> Color.WHITE
+                        isMatte -> Color.rgb(35, 41, 54)
+                        else -> visual.dominantColor
+                    }
+                    tintBg?.setBackgroundColor(bgColor)
+                    builtinRow.visibility = View.VISIBLE
+                    txtBuiltinLabel.text = displayLabel
+                    val fg = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+                    txtBuiltinLabel.setTextColor(fg)
+                    imgBuiltinIcon.setImageDrawable(visual.drawable)
+                    imgBuiltinIcon.setColorFilter(fg)
+                } else if (visual.isBanner && visual.drawable != null) {
+                    builtinRow?.visibility = View.GONE
+                    labelScrim?.visibility = View.VISIBLE
                     imgBanner?.setImageDrawable(visual.drawable)
                     imgBanner?.visibility = View.VISIBLE
                     imgIcon.visibility = View.GONE
@@ -5513,6 +5585,8 @@ class MainActivity : Activity() {
                     txtLabel.setTextColor(Color.WHITE)
                     txtLabel.setShadowLayer(4f, 0f, 1f, Color.argb(204, 0, 0, 0))
                 } else {
+                    builtinRow?.visibility = View.GONE
+                    labelScrim?.visibility = View.VISIBLE
                     imgBanner?.visibility = View.GONE
                     tintBg?.visibility = View.VISIBLE
                     val bgColor = when {

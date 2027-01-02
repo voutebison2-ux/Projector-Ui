@@ -146,24 +146,40 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Crisp circular ball search button with magnifying glass (no LiquidGlassView distortion) -->
-                <FrameLayout
-                    android:id="@+id/btnSearchBubble"
+                <!-- Real QWEA0 LiquidGlassView search button matching glassNavRail exactly -->
+                <com.example.liquidglass.LiquidGlassView
+                    android:id="@+id/glassSearchBubble"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:clickable="true"
-                    android:elevation="6dp"
-                    android:focusable="true">
+                    app:adaptiveTint="false"
+                    app:bevelWidth="14dp"
+                    app:cornerRadius="999dp"
+                    app:dispersionStrength="0.14"
+                    app:glassMaterial="regular"
+                    app:glassTint="#080C14"
+                    app:glassTintStrength="0.38"
+                    app:refractionHeight="10dp"
+                    app:sensorHighlight="true">
 
-                    <ImageView
-                        android:id="@+id/imgSearchBubbleIcon"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                    <FrameLayout
+                        android:id="@+id/btnSearchBubble"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:layout_gravity="center"
-                        android:contentDescription="Search"
-                        android:src="@drawable/ic_search" />
-                </FrameLayout>
+                        android:background="@drawable/nav_tab_idle_bg"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <ImageView
+                            android:id="@+id/imgSearchBubbleIcon"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="Search"
+                            android:src="@drawable/ic_search" />
+                    </FrameLayout>
+                </com.example.liquidglass.LiquidGlassView>
 
                 <!-- Real QWEA0 LiquidGlassView wrapping: Home | Apps | HDMI | Settings -->
                 <com.example.liquidglass.LiquidGlassView
@@ -413,24 +429,10 @@
                                 android:orientation="horizontal">
 
                                 <TextView
-                                    android:id="@+id/btnHeroPrev"
-                                    android:layout_width="36dp"
-                                    android:layout_height="36dp"
-                                    android:layout_marginEnd="8dp"
-                                    android:background="@drawable/settings_row_bg"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:gravity="center"
-                                    android:text="‹"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="18sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
                                     android:id="@+id/btnHeroResume"
                                     android:layout_width="wrap_content"
                                     android:layout_height="40dp"
-                                    android:layout_marginEnd="8dp"
+                                    android:layout_marginEnd="14dp"
                                     android:background="@drawable/nav_tab_active_bg"
                                     android:clickable="true"
                                     android:focusable="true"
@@ -439,20 +441,6 @@
                                     android:text="▶ Resume"
                                     android:textColor="#0E1014"
                                     android:textSize="13.5sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/btnHeroNext"
-                                    android:layout_width="36dp"
-                                    android:layout_height="36dp"
-                                    android:layout_marginEnd="14dp"
-                                    android:background="@drawable/settings_row_bg"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:gravity="center"
-                                    android:text="›"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="18sp"
                                     android:textStyle="bold" />
 
                                 <LinearLayout

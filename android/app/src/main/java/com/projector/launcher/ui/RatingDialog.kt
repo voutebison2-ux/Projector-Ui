@@ -1,17 +1,27 @@
 package com.projector.launcher.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -49,6 +59,10 @@ class RatingDialog(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val engine = RecommendationEngine.get(activity)
+    private var trailerYoutubeId: String? = null
+    private var trailerHost: FrameLayout? = null
+    private var trailerWebView: WebView? = null
+    private var bannerCardRef: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,12 +89,75 @@ class RatingDialog(
         val d = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
-        val poster = ImageView(context).apply {
+        val bannerImage = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = RecsUi.rounded(pal.surface, 12 * d)
-            clipToOutline = true
         }
-        scope.launch { PosterLoader.load(title.poster)?.let(poster::setImageBitmap) }
+        val playCircle = TextView(context).apply {
+            text = "▶"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(190, 12, 18, 28))
+                setStroke((1.5f * d).toInt().coerceAtLeast(1), Color.argb(220, 255, 255, 255))
+            }
+        }
+        val playPill = TextView(context).apply {
+            text = s.playTrailer
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = RecsUi.rounded(Color.argb(175, 10, 14, 22), 999f * d)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        val playOverlay = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.argb(65, 0, 0, 0))
+            visibility = View.GONE
+            addView(playCircle, LinearLayout.LayoutParams(dp(54), dp(54)))
+            addView(playPill, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+        val bannerCard = FrameLayout(context).apply {
+            isFocusable = true
+            isClickable = true
+            background = RecsUi.rounded(pal.surface, 14 * d)
+            clipToOutline = true
+            addView(bannerImage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(playOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            setOnFocusChangeListener { v, focused ->
+                foreground = if (focused) {
+                    GradientDrawable().apply {
+                        setColor(Color.TRANSPARENT)
+                        cornerRadius = 14 * d
+                        setStroke((2.5f * d).toInt().coerceAtLeast(2), pal.accent)
+                    }
+                } else null
+                FluidViewPhysics.springScale(v, if (focused) 1.04f else 1f)
+            }
+            setOnClickListener {
+                val ytId = trailerYoutubeId
+                if (ytId != null) {
+                    openInlineTrailer(ytId, s.closeTrailer)
+                } else {
+                    RecsUi.toast(activity, s.noTrailerAvailable)
+                }
+            }
+        }
+        bannerCardRef = bannerCard
+        scope.launch {
+            PosterLoader.load(title.poster)?.let(bannerImage::setImageBitmap)
+        }
+        scope.launch {
+            val meta = TrailerFetcher.fetch(title)
+            if (!isShowing) return@launch
+            meta.backgroundUrl?.let { bgUrl ->
+                PosterLoader.load(bgUrl)?.let(bannerImage::setImageBitmap)
+            }
+            trailerYoutubeId = meta.youtubeId
+            playOverlay.visibility = if (meta.youtubeId != null) View.VISIBLE else View.GONE
+        }
 
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val kind = if (title.isSeries) {
@@ -133,26 +210,29 @@ class RatingDialog(
             })
         }
 
-        // Where to watch: installed apps + saved/matching websites + Browser search fallback
-        val installedServices = engine.installedServices().keys
-        val matchingInstalled = installedServices.filter { it.code in title.services }
+        // Where to watch: ONLY installed apps (including Prime Video variants) or connected subscriptions
+        val installedMap = InstalledAppResolver.resolveInstalledServices(activity, engine)
+        val matchingInstalled = installedMap.keys.filter { it.code in title.services }
         val connectedCodes = engine.log.value.connections.keys
-        val webServices = StreamingService.entries
-            .filter { it.code in title.services || (it.code in connectedCodes && title.services.isEmpty()) }
+        val matchingConnectedWeb = StreamingService.entries
+            .filter { it.code in title.services && it.code in connectedCodes }
             .filterNot { it in matchingInstalled }
             .take(3)
 
         var first: TextView? = null
         val watchRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         matchingInstalled.take(3).forEachIndexed { idx, svc ->
+            val pkg = installedMap[svc].orEmpty()
             val b = RecsUi.button(context, "${s.recsWatchOn} ${svc.label}", primary = idx == 0) {
                 dismiss()
-                if (!engine.open(title)) RecsUi.toast(activity, "Could not open ${svc.label}")
+                if (!InstalledAppResolver.openTitleInInstalledApp(activity, engine, svc, pkg, title)) {
+                    RecsUi.toast(activity, "Could not open ${svc.label}")
+                }
             }
             if (first == null) first = b
             watchRow.addView(b, RecsUi.wrap(end = dp(8)))
         }
-        webServices.forEach { svc ->
+        matchingConnectedWeb.forEach { svc ->
             val b = RecsUi.button(context, String.format(s.recsWatchInBrowser, svc.label), primary = first == null) {
                 dismiss()
                 activity.startActivity(BrowserActivity.intent(activity, svc.web))
@@ -160,20 +240,23 @@ class RatingDialog(
             if (first == null) first = b
             watchRow.addView(b, RecsUi.wrap(end = dp(8)))
         }
-        if (!askedAfterWatching) {
-            val webSearchBtn = RecsUi.button(context, s.recsSearchWeb, primary = first == null) {
-                dismiss()
-                activity.startActivity(BrowserActivity.intent(activity, BrowserAddress.resolve(title.name)))
-            }
-            if (first == null) first = webSearchBtn
-            watchRow.addView(webSearchBtn)
-        }
         if (watchRow.childCount > 0) {
             val watchScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
                 addView(watchRow)
             }
             column.addView(watchScroll, RecsUi.wrap(top = dp(14)))
+        } else if (!askedAfterWatching) {
+            column.addView(
+                RecsUi.text(context, s.unavailableForSubscriptions, 13f, pal.muted, bold = false).apply {
+                    background = RecsUi.rounded(
+                        if (isLight) Color.argb(40, 15, 23, 42) else Color.argb(55, 255, 255, 255),
+                        10 * d
+                    )
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                },
+                RecsUi.wrap(top = dp(14))
+            )
         }
         if (!askedAfterWatching) {
             column.addView(RecsUi.text(context, s.recsSeenItPrompt, 12f, pal.muted)
@@ -229,7 +312,7 @@ class RatingDialog(
 
         val heroRow = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(poster, LinearLayout.LayoutParams(dp(190), dp(285)).apply { marginEnd = dp(32) })
+            addView(bannerCard, LinearLayout.LayoutParams(dp(340), dp(192)).apply { marginEnd = dp(28) })
             addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
 
@@ -299,11 +382,111 @@ class RatingDialog(
             isFillViewport = true
             addView(page)
         }
-        setContentView(scrollRoot, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        ColorLayer.attach(scrollRoot, scope, ColorManager.get(activity))
+        val overlayContainer = FrameLayout(context).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
+        trailerHost = overlayContainer
+        val rootFrame = FrameLayout(context).apply {
+            addView(scrollRoot, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(overlayContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        setContentView(rootFrame, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        ColorLayer.attach(rootFrame, scope, ColorManager.get(activity))
         if (askedAfterWatching) setOnCancelListener { later() }
-        setOnDismissListener { scope.cancel() }
-        first?.requestFocus()
+        setOnDismissListener {
+            closeInlineTrailer()
+            scope.cancel()
+        }
+        (first ?: bannerCard).requestFocus()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openInlineTrailer(youtubeId: String, closeLabel: String) {
+        val host = trailerHost ?: return
+        closeInlineTrailer()
+        val d = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val wv = WebView(activity).apply {
+            setBackgroundColor(Color.BLACK)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                mediaPlaybackRequiresUserGesture = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun getDefaultVideoPoster(): Bitmap =
+                    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            }
+            // Strictly keep playback inside this dialog — never launch YouTube app or external browser!
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val u = request.url.toString()
+                    return !(u.startsWith("https://www.youtube-nocookie.com/embed/") ||
+                        u.startsWith("https://www.youtube.com/embed/"))
+                }
+            }
+        }
+        val closeBtn = RecsUi.button(context, closeLabel, primary = true) {
+            closeInlineTrailer()
+        }
+        trailerWebView = wv
+        host.removeAllViews()
+        host.addView(wv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        host.addView(
+            closeBtn,
+            FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                setMargins(dp(20), dp(20), dp(24), dp(20))
+            }
+        )
+        host.visibility = View.VISIBLE
+        wv.loadDataWithBaseURL(
+            "https://www.youtube-nocookie.com",
+            TrailerMetaParser.buildEmbedHtml(youtubeId),
+            "text/html",
+            "UTF-8",
+            null
+        )
+        closeBtn.requestFocus()
+    }
+
+    private fun closeInlineTrailer(): Boolean {
+        val host = trailerHost
+        val wv = trailerWebView
+        val wasOpen = host?.visibility == View.VISIBLE || wv != null
+        trailerWebView = null
+        if (wv != null) {
+            try {
+                wv.onPause()
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.destroy()
+            } catch (_: Exception) {
+            }
+        }
+        if (host != null) {
+            host.removeAllViews()
+            host.visibility = View.GONE
+        }
+        if (wasOpen) bannerCardRef?.requestFocus()
+        return wasOpen
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && trailerHost?.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                closeInlineTrailer()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun later() {

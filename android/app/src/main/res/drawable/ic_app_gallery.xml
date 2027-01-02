@@ -4,26 +4,15 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Minimal violet rounded badge -->
-    <path
-        android:fillColor="#7C3AED"
-        android:pathData="M12,3 L36,3 C40.97,3 45,7.03 45,12 L45,36 C45,40.97 40.97,45 36,45 L12,45 C7.03,45 3,40.97 3,36 L3,12 C3,7.03 7.03,3 12,3 Z" />
-    <!-- Clean thin-stroke frame -->
+    <!-- Single-layer crisp photo frame glyph -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M14,13.5 L34,13.5 C36.2,13.5 38,15.3 38,17.5 L38,30.5 C38,32.7 36.2,34.5 34,34.5 L14,34.5 C11.8,34.5 10,32.7 10,30.5 L10,17.5 C10,15.3 11.8,13.5 14,13.5 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.3" />
-    <!-- Tiny sun dot -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M18,18.2 A2.1,2.1 0 1,0 18,22.4 A2.1,2.1 0 1,0 18,18.2 Z" />
-    <!-- Smooth minimal mountain wave -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M11.5,31.2 C16,26.5 19.5,24.8 22.8,27.8 C25.6,30.2 28.4,22.8 36.5,29.5"
+        android:pathData="M11,11 L37,11 C39.2,11 41,12.8 41,15 L41,33 C41,35.2 39.2,37 37,37 L11,37 C8.8,37 7,35.2 7,33 L7,15 C7,12.8 8.8,11 11,11 Z M10,32 L19,23 L25.5,29.5 L30.5,24.5 L38,32"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="2.3" />
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16.5,17 A2.6,2.6 0 1,0 16.5,22.2 A2.6,2.6 0 1,0 16.5,17 Z" />
 </vector>

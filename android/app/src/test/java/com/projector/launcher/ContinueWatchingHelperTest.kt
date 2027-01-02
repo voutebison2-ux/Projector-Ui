@@ -9,7 +9,9 @@ import com.projector.launcher.core.recs.Title
 import com.projector.launcher.core.recs.Verdict
 import com.projector.launcher.core.recs.WatchLog
 import com.projector.launcher.ui.ContinueWatchingHelper
+import com.projector.launcher.ui.ContinueWatchingItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,5 +83,37 @@ class ContinueWatchingHelperTest {
         assertEquals(4, ContinueWatchingHelper.wrapIndex(0, -1, 5))
         assertEquals(2, ContinueWatchingHelper.wrapIndex(1, 1, 5))
         assertEquals(0, ContinueWatchingHelper.wrapIndex(0, 1, 0))
+    }
+
+    @Test
+    fun checksPlayabilityAndSmartUpNavigation() {
+        val netflixShow = show(1, "Breaking Bad").copy(targetAppHints = listOf("netflix"))
+        val fallbackItem = ContinueWatchingItem(
+            id = "s1",
+            title = "Breaking Bad",
+            subtitle = "Crime",
+            progressPercent = 50,
+            query = "Breaking Bad",
+            fallbackShow = netflixShow
+        )
+        assertTrue(ContinueWatchingHelper.isPlayable(fallbackItem, setOf("com.netflix.ninja"), emptySet()))
+        assertFalse(ContinueWatchingHelper.isPlayable(fallbackItem, setOf("com.spotify.tv.android"), emptySet()))
+
+        val recTitle = Title(id = "tt9", isSeries = true, name = "Severance", services = setOf("atp"))
+        val recItem = ContinueWatchingItem(
+            id = "tt9",
+            title = "Severance",
+            subtitle = "Sci-Fi",
+            progressPercent = 40,
+            query = "Severance",
+            recTitle = recTitle
+        )
+        assertTrue(ContinueWatchingHelper.isPlayable(recItem, emptySet(), setOf("atp")))
+        assertTrue(ContinueWatchingHelper.isPlayable(recItem, emptySet(), emptySet(), setOf("atp")))
+        assertFalse(ContinueWatchingHelper.isPlayable(recItem, emptySet(), setOf("nfx"), setOf("cru")))
+
+        assertTrue(ContinueWatchingHelper.shouldReturnToCarouselOnUp(0))
+        assertFalse(ContinueWatchingHelper.shouldReturnToCarouselOnUp(1))
+        assertFalse(ContinueWatchingHelper.shouldReturnToCarouselOnUp(4))
     }
 }

@@ -284,6 +284,10 @@ data class PicStrings(
     val continueWatching: String get() = if (fr) "Reprendre la lecture" else "Continue Watching"
     val heroResume: String get() = if (fr) "▶ Reprendre" else "▶ Resume"
     val heroScrollDownHint: String get() = if (fr) "↓ Séries recommandées" else "↓ Recommended Shows"
+    val unavailableForSubscriptions: String get() = if (fr) "Indisponible avec vos abonnements actuels" else "Unavailable for your current subscriptions"
+    val playTrailer: String get() = if (fr) "▶ Bande-annonce" else "▶ Trailer"
+    val closeTrailer: String get() = if (fr) "✕ Fermer la bande-annonce" else "✕ Close Trailer"
+    val noTrailerAvailable: String get() = if (fr) "Aucune bande-annonce disponible" else "No trailer available"
 }
 
 object AppStrings {

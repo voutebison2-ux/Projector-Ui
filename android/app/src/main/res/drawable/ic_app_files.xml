@@ -4,15 +4,11 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Minimal teal rounded badge -->
-    <path
-        android:fillColor="#0D9488"
-        android:pathData="M12,3 L36,3 C40.97,3 45,7.03 45,12 L45,36 C45,40.97 40.97,45 36,45 L12,45 C7.03,45 3,40.97 3,36 L3,12 C3,7.03 7.03,3 12,3 Z" />
-    <!-- Crisp outline folder -->
+    <!-- Single-layer crisp folder outline -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M13.5,14 L20,14 L23,17.5 L34.5,17.5 C36.4,17.5 38,19.1 38,21 L38,31 C38,32.9 36.4,34.5 34.5,34.5 L13.5,34.5 C11.6,34.5 10,32.9 10,31 L10,17.5 C10,15.6 11.6,14 13.5,14 Z"
+        android:pathData="M11,12 L19.5,12 L23,16 L37,16 C39.2,16 41,17.8 41,20 L41,33 C41,35.2 39.2,37 37,37 L11,37 C8.8,37 7,35.2 7,33 L7,16 C7,13.8 8.8,12 11,12 Z"
         android:strokeColor="#FFFFFF"
         android:strokeLineJoin="round"
-        android:strokeWidth="2.4" />
+        android:strokeWidth="2.8" />
 </vector>

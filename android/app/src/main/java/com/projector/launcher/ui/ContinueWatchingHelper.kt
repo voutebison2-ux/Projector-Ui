@@ -135,6 +135,28 @@ object ContinueWatchingHelper {
         return ((current + delta) % size + size) % size
     }
 
+    fun shouldReturnToCarouselOnUp(focusedShowPosition: Int): Boolean = focusedShowPosition == 0
+
+    fun isPlayable(
+        item: ContinueWatchingItem,
+        installedPackages: Set<String>,
+        installedServiceCodes: Set<String>,
+        connectedServiceCodes: Set<String> = emptySet()
+    ): Boolean {
+        val recTitle = item.recTitle
+        if (recTitle != null) {
+            return recTitle.services.any { it in installedServiceCodes || it in connectedServiceCodes }
+        }
+        val fallback = item.fallbackShow
+        if (fallback != null) {
+            return installedPackages.any { pkg ->
+                val lower = pkg.lowercase(Locale.ROOT)
+                fallback.targetAppHints.any { hint -> lower.contains(hint.lowercase(Locale.ROOT)) }
+            }
+        }
+        return false
+    }
+
     private fun describeTitle(t: Title): String {
         val kind = if (t.isSeries) "Series" else "Movie"
         val parts = mutableListOf<String>()

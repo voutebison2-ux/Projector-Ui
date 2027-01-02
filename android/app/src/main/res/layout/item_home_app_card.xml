@@ -33,6 +33,36 @@
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
+    <!-- Built-in / Website App horizontal layout: 1-layer icon left, text right -->
+    <LinearLayout
+        android:id="@+id/builtinRow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/imgBuiltinIcon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/txtBuiltinLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Subtle top-right pin badge -->
     <TextView
         android:id="@+id/txtAppPinBadge"
