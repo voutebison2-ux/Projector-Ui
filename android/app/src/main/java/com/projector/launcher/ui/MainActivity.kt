@@ -114,9 +114,7 @@ import com.projector.launcher.core.perf.DebugLimitsConfig
 import com.projector.launcher.core.perf.DynamicFpsGovernor
 import com.projector.launcher.core.perf.GlassBendPreset
 import com.projector.launcher.core.perf.GlassPipelineOverride
-import com.projector.launcher.core.perf.PerfSnapshot
 import com.projector.launcher.core.perf.PreRenderProgress
-import com.projector.launcher.core.perf.RealtimePerfMonitor
 import com.projector.launcher.core.sleep.SleepTimerState
 import com.projector.launcher.core.update.ReleaseInfo
 import com.projector.launcher.core.update.UpdateState
@@ -147,7 +145,7 @@ class MainActivity : Activity() {
 
     private enum class HomeTab { HOME, APPS, HDMI, SETTINGS }
     private enum class EditorTab { IMAGE, DEPTH, POSITION, STYLE }
-    private enum class SettingsCategory { DISPLAY_LOCK, PICTURE_COLOR, TASTE, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES, DEBUG_LIMITS }
+    private enum class SettingsCategory { DISPLAY_LOCK, PICTURE_COLOR, TASTE, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES }
     private enum class AppFilter(val label: String, val category: AppCategory?) {
         ALL("All", null),
         PINNED("Pinned", null),
@@ -163,7 +161,6 @@ class MainActivity : Activity() {
     private lateinit var color: ColorManager
     private lateinit var recommendations: RecommendationEngine
     private var ratingDialog: RatingDialog? = null
-    private lateinit var perfMonitor: RealtimePerfMonitor
     private lateinit var soundEngine: LiquidSoundEngine
     private lateinit var weatherService: WeatherService
     private lateinit var webRemoteServer: WebRemoteServer
@@ -264,7 +261,6 @@ class MainActivity : Activity() {
     private lateinit var appsFilterRow: LinearLayout
     private lateinit var txtClock: TextView
     private lateinit var txtVersion: TextView
-    private lateinit var txtPerfHud: TextView
     private lateinit var txtStatus: TextView
     private lateinit var txtAppsHeader: TextView
     private lateinit var txtHeroSeriesInfo: TextView
@@ -289,7 +285,6 @@ class MainActivity : Activity() {
     private lateinit var glassNavRail: LiquidGlassView
     private lateinit var glassSettingsSidebar: LiquidGlassView
     private lateinit var glassSettingsDetail: LiquidGlassView
-    private lateinit var glassLockPerf: LiquidGlassView
     private lateinit var glassProximityBadge: LiquidGlassView
     private lateinit var glassLockMedia: LiquidGlassView
     private lateinit var glassLockActions: LiquidGlassView
@@ -330,8 +325,6 @@ class MainActivity : Activity() {
     private lateinit var depthLockView: ParallaxDepthView
     private lateinit var adaptiveClockView: AdaptiveLockClockView
     private lateinit var imgPinBackdrop: ImageView
-    private lateinit var imgDepthPreview: ImageView
-    private lateinit var txtLockPerf: TextView
     private lateinit var txtProximityBadge: TextView
     private lateinit var txtLockMediaTitle: TextView
     private lateinit var txtLockMediaSubtitle: TextView
@@ -343,8 +336,6 @@ class MainActivity : Activity() {
     private lateinit var patternDotsView: PatternDotsLockView
     private lateinit var btnSwitchUnlockChallenge: TextView
     private lateinit var txtDepthThreshold: TextView
-    private lateinit var btnLockDepthPreview: TextView
-    private lateinit var btnModalDepthPreview: TextView
     private lateinit var btnToggleParallax: TextView
     private lateinit var btnClockDepthMode: TextView
     private lateinit var btnClockAnchor: TextView
@@ -363,7 +354,6 @@ class MainActivity : Activity() {
 
     private val posterBitmaps = mutableMapOf<String, Bitmap>()
     private val wallpaperThumbs = mutableMapOf<String, Bitmap>()
-    private var depthPreviewBitmap: Bitmap? = null
     private var activeBackdropQuery: String? = null
     private var selectedWifiSsid: String? = null
     private var currentTab: HomeTab = HomeTab.HOME
@@ -375,9 +365,6 @@ class MainActivity : Activity() {
     private var parallaxY = 0f
     private val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
 
-    private var latestPerf: PerfSnapshot = PerfSnapshot()
-    private var latestDepthMs: Long = 0L
-    private var latestMatteMs: Long = 0L
     private var latestRollbacks: List<ReleaseInfo> = emptyList()
     private var latestUpdateMessage: String = "Current: PIC v${BuildConfig.VERSION_NAME} (Big.Release.Fix)"
     private var animatedDepthJob: Job? = null
@@ -410,7 +397,6 @@ class MainActivity : Activity() {
         }
         color = ColorManager.get(this)
         recommendations = RecommendationEngine.get(this)
-        perfMonitor = RealtimePerfMonitor(this)
         soundEngine = LiquidSoundEngine(engine.displayPrefs.value.uiSoundsEnabled)
         weatherService = WeatherService(this)
         strings = AppStrings.of(engine.displayPrefs.value.language)
@@ -469,7 +455,6 @@ class MainActivity : Activity() {
         uiScope.launch { engine.sceneBackdrop.state.collectLatest { renderScene(it) } }
         uiScope.launch { engine.sleepTimer.state.collectLatest { renderSleepState(it) } }
         uiScope.launch { engine.nightDimAlpha.collectLatest { renderDimOverlay(it) } }
-        uiScope.launch { engine.depthPreviewEnabled.collectLatest { renderDepthPreviewToggle(it) } }
         uiScope.launch { engine.wallpapersVersion.collectLatest { refreshWallpaperList() } }
         uiScope.launch { engine.proximity.state.collectLatest { renderProximity(it) } }
         uiScope.launch { engine.lockMedia.state.collectLatest { renderLockMedia(it) } }
@@ -481,14 +466,12 @@ class MainActivity : Activity() {
                 if (it.fastModeEnabled != lastFastModeState) {
                     lastFastModeState = it.fastModeEnabled
                     applyDebugLimits(engine.debugLimits.value)
-                    renderPerf(latestPerf)
                 }
-                if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK) || isSettingsShowing(SettingsCategory.DEBUG_LIMITS)) {
+                if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK)) {
                     renderSettingsCategory()
                 }
             }
         }
-        uiScope.launch { perfMonitor.snapshot.collectLatest { renderPerf(it) } }
         ColorLayer.attach(rootFrame, uiScope, color)
         uiScope.launch {
             recommendations.log.collectLatest {
@@ -561,7 +544,6 @@ class MainActivity : Activity() {
         }
         txtClock = findViewById(R.id.txtClock)
         txtVersion = findViewById(R.id.txtVersion)
-        txtPerfHud = findViewById(R.id.txtPerfHud)
         txtStatus = findViewById(R.id.txtStatus)
         txtAppsHeader = findViewById(R.id.txtAppsHeader)
         txtHeroSeriesInfo = findViewById(R.id.txtHeroSeriesInfo)
@@ -585,7 +567,6 @@ class MainActivity : Activity() {
         glassNavRail = findViewById(R.id.glassNavRail)
         glassSettingsSidebar = findViewById(R.id.glassSettingsSidebar)
         glassSettingsDetail = findViewById(R.id.glassSettingsDetail)
-        glassLockPerf = findViewById(R.id.glassLockPerf)
         glassProximityBadge = findViewById(R.id.glassProximityBadge)
         glassLockMedia = findViewById(R.id.glassLockMedia)
         glassLockActions = findViewById(R.id.glassLockActions)
@@ -623,8 +604,6 @@ class MainActivity : Activity() {
         depthLockView = findViewById(R.id.depthLockView)
         adaptiveClockView = findViewById(R.id.adaptiveClockView)
         imgPinBackdrop = findViewById(R.id.imgPinBackdrop)
-        imgDepthPreview = findViewById(R.id.imgDepthPreview)
-        txtLockPerf = findViewById(R.id.txtLockPerf)
         txtProximityBadge = findViewById(R.id.txtProximityBadge)
         txtLockMediaTitle = findViewById(R.id.txtLockMediaTitle)
         txtLockMediaSubtitle = findViewById(R.id.txtLockMediaSubtitle)
@@ -636,8 +615,6 @@ class MainActivity : Activity() {
         patternDotsView = findViewById(R.id.patternDotsView)
         btnSwitchUnlockChallenge = findViewById(R.id.btnSwitchUnlockChallenge)
         txtDepthThreshold = findViewById(R.id.txtDepthThreshold)
-        btnLockDepthPreview = findViewById(R.id.btnLockDepthPreview)
-        btnModalDepthPreview = findViewById(R.id.btnModalDepthPreview)
         btnToggleParallax = findViewById(R.id.btnToggleParallax)
         btnClockDepthMode = findViewById(R.id.btnClockDepthMode)
         btnClockAnchor = findViewById(R.id.btnClockAnchor)
@@ -736,8 +713,7 @@ class MainActivity : Activity() {
             SettingsCategory.WIFI to findViewById(R.id.setCatWifi),
             SettingsCategory.BLUETOOTH to findViewById(R.id.setCatBluetooth),
             SettingsCategory.AUDIO to findViewById(R.id.setCatAudio),
-            SettingsCategory.UPDATES to findViewById(R.id.setCatUpdates),
-            SettingsCategory.DEBUG_LIMITS to findViewById(R.id.setCatDebug)
+            SettingsCategory.UPDATES to findViewById(R.id.setCatUpdates)
         )
         edTabs = mapOf(
             EditorTab.IMAGE to findViewById(R.id.edTabImage),
@@ -822,7 +798,7 @@ class MainActivity : Activity() {
         }
         val radius = when {
             glass in pinGlassViews && glass !== glassPinDisplay && glass !== glassSwitchChallenge -> 999f * d
-            glass === glassNavRail || glass === glassLockPerf || glass === glassProximityBadge ||
+            glass === glassNavRail || glass === glassProximityBadge ||
                 glass === glassLockActions || glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
             else -> 14f * d
         }
@@ -926,7 +902,7 @@ class MainActivity : Activity() {
             )
             (listOf(
                 glassNavRail, glassSettingsSidebar, glassSettingsDetail,
-                glassLockPerf, glassProximityBadge, glassLockMedia,
+                glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
         } else {
@@ -950,7 +926,6 @@ class MainActivity : Activity() {
             }
         }
         applyOverlayThemes(isLight, matte)
-        renderPerf(latestPerf)
     }
 
     private fun applyLanguage(lang: AppLanguage) {
@@ -979,7 +954,6 @@ class MainActivity : Activity() {
         setCats[SettingsCategory.BLUETOOTH]?.text = strings.catBluetooth
         setCats[SettingsCategory.AUDIO]?.text = strings.catAudio
         setCats[SettingsCategory.UPDATES]?.text = strings.catUpdates
-        setCats[SettingsCategory.DEBUG_LIMITS]?.text = strings.catDebug
 
         etUniversalSearch.hint = strings.search
         txtSearchEmptyCenter.text = strings.search
@@ -1088,7 +1062,6 @@ class MainActivity : Activity() {
 
         txtBrandLogo.setTextColor(primaryText)
         txtVersion.setTextColor(secondaryText)
-        txtPerfHud.setTextColor(accentText)
         txtStatus.setTextColor(secondaryText)
         txtClock.setTextColor(primaryText)
         txtHeroSeriesInfo.setTextColor(secondaryText)
@@ -1220,7 +1193,6 @@ class MainActivity : Activity() {
                 view.setTextColor(
                     when {
                         active -> Color.rgb(8, 17, 14)
-                        cat == SettingsCategory.DEBUG_LIMITS && !isLight -> RecsUi.ACCENT
                         isLight -> Color.rgb(15, 23, 42)
                         else -> Color.WHITE
                     }
@@ -1239,8 +1211,6 @@ class MainActivity : Activity() {
                 when {
                     active && isLight -> Color.WHITE
                     active -> Color.rgb(14, 16, 20)
-                    cat == SettingsCategory.DEBUG_LIMITS && isLight -> Color.rgb(4, 120, 87)
-                    cat == SettingsCategory.DEBUG_LIMITS -> Color.rgb(142, 225, 198)
                     isLight -> Color.rgb(15, 23, 42)
                     else -> Color.rgb(241, 245, 249)
                 }
@@ -1276,7 +1246,7 @@ class MainActivity : Activity() {
     private fun applyDebugLimits(limits: DebugLimitsConfig) {
         val allGlass = listOf(
             glassNavRail, glassSettingsSidebar, glassSettingsDetail,
-            glassLockPerf, glassProximityBadge, glassLockMedia,
+            glassProximityBadge, glassLockMedia,
             glassLockActions, glassEditorDock
         ) + dynamicHomeGlassCards
         allGlass.forEach { applyBendParamsTo(it, limits) }
@@ -1295,9 +1265,6 @@ class MainActivity : Activity() {
         adaptiveClockView.invalidate()
 
         updateAnimatedForegroundState()
-        if (isSettingsShowing(SettingsCategory.DEBUG_LIMITS)) {
-            renderSettingsCategory()
-        }
     }
 
     private fun setupLiquidGlass() {
@@ -1306,7 +1273,6 @@ class MainActivity : Activity() {
         configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f, dynamic = false)
         glassSettingsDetail.enablePressEffect = false
 
-        configureLiveGlass(glassLockPerf, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
         configureLiveGlass(glassProximityBadge, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
         configureLiveGlass(glassLockMedia, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
         configureLiveGlass(glassLockActions, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
@@ -1334,7 +1300,7 @@ class MainActivity : Activity() {
         if (isCleanMatte()) {
             (listOf(
                 glassNavRail, glassSettingsSidebar, glassSettingsDetail,
-                glassLockPerf, glassProximityBadge, glassLockMedia,
+                glassProximityBadge, glassLockMedia,
                 glassLockActions, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
         }
@@ -1363,7 +1329,6 @@ class MainActivity : Activity() {
         engine.resetIdleTimer()
         resetIdleScreensaverTimer()
         refreshWeatherIfEnabled(force = false)
-        perfMonitor.start { glassTierLabel() }
         val stage = engine.lockScreen.state.value.stage
         if (stage == LockStage.CLOCK) {
             animatedLockWallpaper.setActive(true)
@@ -1393,7 +1358,6 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        perfMonitor.stop()
         engine.lockScreen.markScreenOffOrPaused()
         engine.pauseIdleTimer()
         idleScreensaverJob?.cancel()
@@ -1555,7 +1519,6 @@ class MainActivity : Activity() {
         if (lockState.stage == LockStage.CLOCK) {
             val focusedId = currentFocus?.id
             val onLockControl = focusedId == R.id.btnLockPickImage ||
-                focusedId == R.id.btnLockDepthPreview ||
                 focusedId == R.id.btnMediaPrev ||
                 focusedId == R.id.btnMediaPlayPause ||
                 focusedId == R.id.btnMediaNext
@@ -2088,6 +2051,28 @@ class MainActivity : Activity() {
                 )
                 settingsRowsContainer.addView(
                     createSettingRow(
+                        strings.debugFastMode,
+                        strings.debugFastModeSub,
+                        if (engine.preRenderCache.fastModeEnabled) strings.on else strings.off
+                    ) {
+                        engine.preRenderCache.setFastMode(!engine.preRenderCache.fastModeEnabled)
+                        applyDebugLimits(engine.debugLimits.value)
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
+                        strings.debugClearCache,
+                        "${latestPreRender.cacheSizeKb} KB",
+                        strings.clear
+                    ) {
+                        engine.clearPreRenderCache()
+                        showToast("Pre-render cache cleared")
+                        renderSettingsCategory()
+                    }
+                )
+                settingsRowsContainer.addView(
+                    createSettingRow(
                         "Default Launcher",
                         "Make PIC open automatically when pressing Home",
                         if (isDefaultLauncher()) "Active" else "Set Default"
@@ -2216,21 +2201,35 @@ class MainActivity : Activity() {
 
                 settingsRowsContainer.addView(
                     createSettingRow("Unlock Method", "Tap to cycle: PIN Code → Pattern Dots → None", cfg.unlockMode.label) {
-                        val next = engine.lockScreen.cycleUnlockMode()
-                        showToast("Unlock mode: ${next.label}")
-                        renderSettingsCategory()
+                        val modes = UnlockMode.entries
+                        val next = modes[(modes.indexOf(cfg.unlockMode) + 1) % modes.size]
+                        when {
+                            next == UnlockMode.PIN && !engine.lockScreen.hasCustomPin() -> showSetPinDialog(activateAfter = true)
+                            next == UnlockMode.DOTS && !engine.lockScreen.hasCustomPattern() -> showSetPatternDialog(activateAfter = true)
+                            else -> {
+                                engine.lockScreen.setUnlockMode(next)
+                                showToast("Unlock mode: ${next.label}")
+                                renderSettingsCategory()
+                            }
+                        }
                     }
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow("Reset Numeric PIN", "Used directly or as fallback when Pattern / Proximity is active", "1111") {
-                        engine.lockScreen.setNumericPin(LockScreenController.DEFAULT_NUMERIC_PIN)
-                        showToast("PIN reset to 1111")
+                    createSettingRow(
+                        "Set / Change PIN",
+                        if (engine.lockScreen.hasCustomPin()) "Custom PIN configured" else "No PIN set",
+                        if (engine.lockScreen.hasCustomPin()) "Change" else "Set"
+                    ) {
+                        showSetPinDialog(activateAfter = false)
                     }
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow("Reset Pattern Dots", "3×3 dot pattern (drag or use D-pad arrows + OK)", "1→2→3→6") {
-                        engine.lockScreen.setPattern(LockScreenController.DEFAULT_PATTERN)
-                        showToast("Pattern reset to 1→2→3→6")
+                    createSettingRow(
+                        "Set / Change Pattern Dots",
+                        if (engine.lockScreen.hasCustomPattern()) "Custom 3×3 pattern configured" else "No pattern set",
+                        if (engine.lockScreen.hasCustomPattern()) "Change" else "Set"
+                    ) {
+                        showSetPatternDialog(activateAfter = false)
                     }
                 )
                 settingsRowsContainer.addView(
@@ -2254,15 +2253,6 @@ class MainActivity : Activity() {
                 settingsRowsContainer.addView(
                     createSettingRow("Proximity Live Status", prox.statusText, if (prox.isNearby) "Nearby" else "Away") {
                         renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Test Proximity Auto-Unlock", "Locks screen and simulates trusted phone arriving at -58 dBm", "Simulate") {
-                        engine.loadActiveWallpaper(forceReload = false)
-                        engine.lockScreen.lockNow()
-                        settingsRowsContainer.postDelayed({
-                            engine.proximity.simulateNearbyPhone(-58)
-                        }, 900L)
                     }
                 )
             }
@@ -2310,7 +2300,7 @@ class MainActivity : Activity() {
                 txtSettingsSubtitle.text = engine.networkBt.btStatus.value
                 val trustedAddr = engine.proximity.state.value.trustedAddress
                 settingsRowsContainer.addView(
-                    createSettingRow(strings.btToggle, "May be restricted on Android 13+ emulators", strings.toggle) {
+                    createSettingRow(strings.btToggle, "Turn Bluetooth radio on or off", strings.toggle) {
                         showToast(engine.networkBt.toggleBluetooth())
                     }
                 )
@@ -2401,23 +2391,12 @@ class MainActivity : Activity() {
             SettingsCategory.UPDATES -> {
                 txtSettingsTitle.text = "Updates & About"
                 txtSettingsSubtitle.text = "voutebison2-ux/Projector-Ui · Keeps current + last 2 rollback versions"
-                val p = latestPerf
-                val (usedMb, totalMb) = engine.launcher.systemController.readMemorySummary()
-                val cpuStr = String.format(Locale.ROOT, "%.1f%%", p.cpuPercent)
-                val frameStr = String.format(Locale.ROOT, "%.1fms", p.frameMs)
 
                 settingsRowsContainer.addView(
                     createSettingRow("Version", latestUpdateMessage, "v${BuildConfig.VERSION_NAME}") {}
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Real-Time Processor Hit (${p.glassTier})",
-                        "Live uncached Liquid Glass · Depth ${latestDepthMs}ms · Matte ${latestMatteMs}ms · RAM $usedMb/$totalMb MB",
-                        "${p.fps}fps · $frameStr · $cpuStr"
-                    ) {}
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Check for Update", "Fetch latest release from GitHub", "Check") {
+                    createSettingRow("Check for Update", "Fetch latest published release from GitHub", "Check") {
                         runUpdateCheck()
                     }
                 )
@@ -2432,153 +2411,6 @@ class MainActivity : Activity() {
                 settingsRowsContainer.addView(
                     createSettingRow("Android System Settings", "Fallback to system settings app if needed", "Open") {
                         openSettingsOrToast(SettingsTarget.SYSTEM, "System Settings")
-                    }
-                )
-            }
-
-            SettingsCategory.DEBUG_LIMITS -> {
-                val limits = engine.debugLimits.value
-                val p = latestPerf
-                val (usedMb, totalMb) = engine.launcher.systemController.readMemorySummary()
-                val heapMb = ((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024L * 1024L))
-                val cpuStr = String.format(Locale.ROOT, "%.1f%%", p.cpuPercent)
-
-                txtSettingsTitle.text = "Debug & Limits"
-                txtSettingsSubtitle.text = "Simulate tight hardware budgets & tune Liquid Glass light refraction"
-
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "RAM Budget Limit",
-                        "Caps wallpaper resolution & artwork cache · App heap: ${heapMb}MB · Sys: ${usedMb}/${totalMb}MB",
-                        limits.ramLabel()
-                    ) {
-                        engine.updateDebugLimits { cfg ->
-                            val opts = DebugLimitsConfig.RAM_OPTIONS
-                            cfg.copy(ramLimitMb = opts[(opts.indexOf(cfg.ramLimitMb) + 1) % opts.size])
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "CPU / Processor Budget",
-                        "Throttles background jobs, live depth rate & glass downsample · Live CPU: $cpuStr",
-                        "${limits.cpuCapPercent}%"
-                    ) {
-                        engine.updateDebugLimits { cfg ->
-                            val opts = DebugLimitsConfig.CPU_OPTIONS
-                            cfg.copy(cpuCapPercent = opts[(opts.indexOf(cfg.cpuCapPercent) + 1) % opts.size])
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Dynamic FPS Governor",
-                        "Saves GPU/CPU when idle (60Hz active → 24Hz → 12Hz idle)",
-                        if (limits.dynamicFpsEnabled) "On" else "Off"
-                    ) {
-                        engine.updateDebugLimits { cfg -> cfg.copy(dynamicFpsEnabled = !cfg.dynamicFpsEnabled) }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Pre-Render & Cache All",
-                        latestPreRender.statusLabel,
-                        if (latestPreRender.running) "${latestPreRender.completed}/${latestPreRender.total}" else "Pre-Render"
-                    ) {
-                        if (!latestPreRender.running) {
-                            uiScope.launch {
-                                showToast("Pre-rendering depth & detached scenes…")
-                                engine.preRenderEverything()
-                                showToast("Pre-render cache ready!")
-                            }
-                        }
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Pre-Render Fast Mode",
-                        "Uses 3× glass downsample + disk-cached wallpapers & all 12 shows",
-                        if (engine.preRenderCache.fastModeEnabled) "On" else "Off"
-                    ) {
-                        engine.preRenderCache.setFastMode(!engine.preRenderCache.fastModeEnabled)
-                        applyDebugLimits(engine.debugLimits.value)
-                        renderPerf(latestPerf)
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Clear Pre-Render Cache",
-                        "Free cached wallpaper depth maps & detached show layers (${latestPreRender.cacheSizeKb} KB)",
-                        "Clear"
-                    ) {
-                        engine.clearPreRenderCache()
-                        showToast("Pre-render cache cleared")
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Animation & Shader FPS Cap",
-                        "Limits live wallpaper & foreground motion frame rate · Live: ${p.fps}fps",
-                        "${limits.fpsCap} fps"
-                    ) {
-                        engine.updateDebugLimits { cfg ->
-                            val opts = DebugLimitsConfig.FPS_OPTIONS
-                            cfg.copy(fpsCap = opts[(opts.indexOf(cfg.fpsCap) + 1) % opts.size])
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Liquid Glass Bend Strength",
-                        "Controls SDF refraction depth, bevel thickness & spectral dispersion",
-                        limits.glassBend.label
-                    ) {
-                        engine.updateDebugLimits { cfg ->
-                            val opts = GlassBendPreset.entries
-                            cfg.copy(glassBend = opts[(opts.indexOf(cfg.glassBend) + 1) % opts.size])
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Glass Pipeline Tier",
-                        "Preview how Gaimoo's older Android (NEON) renders vs Emulator (AGSL)",
-                        limits.glassPipeline.label
-                    ) {
-                        engine.updateDebugLimits { cfg ->
-                            val opts = GlassPipelineOverride.entries
-                            cfg.copy(glassPipeline = opts[(opts.indexOf(cfg.glassPipeline) + 1) % opts.size])
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Simulate Gaimoo 1 GB Projector",
-                        "One-tap preset: 128 MB RAM · 50% CPU · 30 fps · API 30 NEON",
-                        "Apply"
-                    ) {
-                        engine.applyGaimoo1GbSimulation()
-                        showToast("Applied Gaimoo 1 GB simulation limits")
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Reset Debug Limits",
-                        "Restore full power (Unlimited RAM, 100% CPU, 60 fps, Strong bend)",
-                        "Reset"
-                    ) {
-                        engine.resetDebugLimits()
-                        showToast("Debug limits reset to defaults")
-                        renderSettingsCategory()
                     }
                 )
             }
@@ -2826,10 +2658,6 @@ class MainActivity : Activity() {
             FluidViewPhysics.kickEnergy(it)
             showLockEditor()
         }
-        btnLockDepthPreview.setOnClickListener {
-            FluidViewPhysics.kickEnergy(it)
-            engine.toggleDepthPreview()
-        }
 
         // Lock screen media controls
         findViewById<View>(R.id.btnMediaPrev).setOnClickListener {
@@ -2942,7 +2770,6 @@ class MainActivity : Activity() {
         }
         findViewById<View>(R.id.btnDepthMinus).setOnClickListener { updateThresholdLabel(engine.adjustDepthThreshold(-0.05f)) }
         findViewById<View>(R.id.btnDepthPlus).setOnClickListener { updateThresholdLabel(engine.adjustDepthThreshold(+0.05f)) }
-        btnModalDepthPreview.setOnClickListener { engine.toggleDepthPreview() }
         btnToggleParallax.setOnClickListener {
             val next = !engine.lockScreen.getConfig().parallaxEnabled
             engine.lockScreen.setParallaxEnabled(next)
@@ -3697,33 +3524,70 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderPerf(p: PerfSnapshot) {
-        latestPerf = p
-        val cpuStr = String.format(Locale.ROOT, "%.1f%%", p.cpuPercent)
-        val frameStr = String.format(Locale.ROOT, "%.1fms", p.frameMs)
-        val limits = engine.debugLimits.value
-        val hzTag = DynamicFpsGovernor.tierLabel(
-            SystemClock.uptimeMillis(),
-            lastDynamicInteractionMs,
-            limits.dynamicFpsEnabled,
-            limits.fpsCap
-        )
-        val fastTag = if (engine.preRenderCache.fastModeEnabled) " · FAST" else ""
-        val prefix = if (isCleanMatte()) "MATTE" else "LIVE ${p.glassTier}"
-        txtPerfHud.text = "$prefix$fastTag · ${p.fps}fps ($hzTag) · CPU $cpuStr · RAM ${p.ramUsedMb}MB"
-
-        val activeOpt = engine.wallpapers.getActiveOption()
-        val modeTag = when {
-            activeOpt.mediaType != WallpaperMediaType.STATIC_IMAGE -> "LIVE ANIM"
-            latestSceneCached -> "CACHED"
-            else -> "LIVE"
+    private fun showSetPinDialog(activateAfter: Boolean) {
+        val input = EditText(this).apply {
+            hint = "4–8 digits"
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
-        val depthPart = if (latestSceneCached) {
-            " · Disk Hit"
-        } else if (latestDepthMs > 0L || latestMatteMs > 0L) {
-            " · Depth ${latestDepthMs}ms · Matte ${latestMatteMs}ms"
-        } else ""
-        txtLockPerf.text = "$modeTag ${p.glassTier} · ${p.fps}fps ($frameStr) · CPU $cpuStr$depthPart"
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Set Numeric PIN")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val pin = input.text?.toString().orEmpty().trim()
+                if (pin.length in 4..8 && pin.all { it.isDigit() }) {
+                    engine.lockScreen.setNumericPin(pin)
+                    if (activateAfter) engine.lockScreen.setUnlockMode(UnlockMode.PIN)
+                    showToast("PIN saved")
+                    renderSettingsCategory()
+                } else {
+                    soundEngine.playError()
+                    showToast("Enter 4 to 8 digits")
+                }
+            }
+            .setNegativeButton(strings.close, null)
+        if (engine.lockScreen.hasCustomPin()) {
+            builder.setNeutralButton("Remove PIN") { _, _ ->
+                engine.lockScreen.clearNumericPin()
+                showToast("PIN removed")
+                renderSettingsCategory()
+            }
+        }
+        builder.show()
+    }
+
+    private fun showSetPatternDialog(activateAfter: Boolean) {
+        val input = EditText(this).apply {
+            hint = "4–9 digits (1–9, e.g. 1236)"
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Set Pattern Dots")
+            .setMessage("Dots are numbered 1–9 left-to-right, top-to-bottom.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val raw = input.text?.toString().orEmpty().trim()
+                val dots = raw.mapNotNull { ch -> ch.digitToIntOrNull()?.takeIf { it in 1..9 }?.minus(1) }
+                if (raw.length in 4..9 && dots.size == raw.length && dots.distinct().size == dots.size) {
+                    engine.lockScreen.setPattern(dots)
+                    if (activateAfter) engine.lockScreen.setUnlockMode(UnlockMode.DOTS)
+                    showToast("Pattern saved")
+                    renderSettingsCategory()
+                } else {
+                    soundEngine.playError()
+                    showToast("Enter 4 to 9 unique digits from 1 to 9")
+                }
+            }
+            .setNegativeButton(strings.close, null)
+        if (engine.lockScreen.hasCustomPattern()) {
+            builder.setNeutralButton("Remove Pattern") { _, _ ->
+                engine.lockScreen.clearPattern()
+                showToast("Pattern removed")
+                renderSettingsCategory()
+            }
+        }
+        builder.show()
     }
 
     private fun renderProximity(prox: ProximityState) {
@@ -4109,38 +3973,14 @@ class MainActivity : Activity() {
         updateThresholdLabel(scene.depthThreshold)
         updateAnimatedForegroundState()
 
-        latestDepthMs = scene.metrics.depthMs
-        latestMatteMs = scene.metrics.matteMs
         latestSceneCached = scene.metrics.isCached
-        renderPerf(latestPerf)
 
         // Feed LIVE unblurred wallpaper to screen 2 — real-time LiquidGlassView refracts it directly!
         if (scene.wallpaper != null && !scene.wallpaper.isRecycled) {
             imgPinBackdrop.setImageBitmap(scene.wallpaper)
         }
-
-        val map = scene.depthMap
-        if (map != null) {
-            depthPreviewBitmap?.takeIf { !it.isRecycled }?.recycle()
-            depthPreviewBitmap = DepthLayerCompositor.createDepthPreviewBitmap(map)
-            if (engine.depthPreviewEnabled.value) {
-                imgDepthPreview.setImageBitmap(depthPreviewBitmap)
-            }
-        }
-        glassLockPerf.invalidate()
         glassLockMedia.invalidate()
         glassLockActions.invalidate()
-    }
-
-    private fun renderDepthPreviewToggle(enabled: Boolean) {
-        btnLockDepthPreview.text = if (enabled) "Depth Map: On" else "Depth Map"
-        btnModalDepthPreview.text = if (enabled) "Depth Map: On" else "Depth Map: Off"
-        if (enabled && depthPreviewBitmap != null && !depthPreviewBitmap!!.isRecycled) {
-            imgDepthPreview.setImageBitmap(depthPreviewBitmap)
-            imgDepthPreview.visibility = View.VISIBLE
-        } else {
-            imgDepthPreview.visibility = View.GONE
-        }
     }
 
     private fun renderSleepState(sleepState: SleepTimerState) {
@@ -4390,11 +4230,9 @@ class MainActivity : Activity() {
         animatedDepthJob?.cancel()
         stopHomeBackdropDrift()
         uiScope.cancel()
-        perfMonitor.stop()
         animatedLockForeground.running = false
         animatedLockWallpaper.releaseAll()
         engine.shutdown()
-        depthPreviewBitmap?.takeIf { !it.isRecycled }?.recycle()
         seriesDetachedLayers.values.forEach { layers ->
             if (!layers.inpaintedBackground.isRecycled) layers.inpaintedBackground.recycle()
             if (!layers.foregroundCutout.isRecycled) layers.foregroundCutout.recycle()

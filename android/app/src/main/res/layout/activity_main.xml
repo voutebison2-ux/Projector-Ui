@@ -77,15 +77,6 @@
                     android:textColor="#B8C0D0"
                     android:textSize="11sp" />
 
-                <TextView
-                    android:id="@+id/txtPerfHud"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="18dp"
-                    android:text="LIVE AGSL · --fps · CPU --% · RAM --MB"
-                    android:textColor="#8EE1C6"
-                    android:textSize="11sp" />
-
                 <View
                     android:layout_width="0dp"
                     android:layout_height="1dp"
@@ -775,7 +766,6 @@
                                 android:id="@+id/setCatUpdates"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
                                 android:background="@drawable/nav_tab_idle_bg"
                                 android:clickable="true"
                                 android:focusable="true"
@@ -783,19 +773,6 @@
                                 android:paddingHorizontal="14dp"
                                 android:text="Updates &amp; About"
                                 android:textColor="#F1F5F9"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/setCatDebug"
-                                android:layout_width="match_parent"
-                                android:layout_height="44dp"
-                                android:background="@drawable/nav_tab_idle_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:paddingHorizontal="14dp"
-                                android:text="Debug &amp; Limits"
-                                android:textColor="#8EE1C6"
                                 android:textSize="13sp" />
                         </LinearLayout>
                     </com.example.liquidglass.LiquidGlassView>
@@ -1077,48 +1054,6 @@
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- Optional grayscale depth-map overlay -->
-        <ImageView
-            android:id="@+id/imgDepthPreview"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.88"
-            android:contentDescription="@null"
-            android:scaleType="centerCrop"
-            android:visibility="gone" />
-
-        <!-- Top-left Real-Time Processor & Depth Telemetry Pill (Liquid Glass) -->
-        <com.example.liquidglass.LiquidGlassView
-            android:id="@+id/glassLockPerf"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="start|top"
-            android:layout_marginStart="22dp"
-            android:layout_marginTop="16dp"
-            app:adaptiveTint="false"
-            app:bevelWidth="16dp"
-            app:cornerRadius="999dp"
-            app:dispersionStrength="0.12"
-            app:glassMaterial="regular"
-            app:glassTint="#080C14"
-            app:glassTintStrength="0.40"
-            app:refractionHeight="10dp"
-            app:sensorHighlight="true">
-
-            <TextView
-                android:id="@+id/txtLockPerf"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="7dp"
-                android:shadowColor="#E0000000"
-                android:shadowDy="1.5"
-                android:shadowRadius="6"
-                android:text="LIVE AGSL · --fps · CPU --% · Depth --ms"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp" />
-        </com.example.liquidglass.LiquidGlassView>
-
         <!-- Optional Weather Pill on Lock Screen (0 network calls when disabled) -->
         <TextView
             android:id="@+id/txtLockWeather"
@@ -1310,7 +1245,6 @@
                     android:id="@+id/btnLockPickImage"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
-                    android:layout_marginEnd="6dp"
                     android:background="@drawable/nav_tab_idle_bg"
                     android:clickable="true"
                     android:focusable="true"
@@ -1323,22 +1257,6 @@
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnLockDepthPreview"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:background="@drawable/nav_tab_idle_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="16dp"
-                    android:shadowColor="#E0000000"
-                    android:shadowDy="1.5"
-                    android:shadowRadius="6"
-                    android:text="Depth Map"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
             </LinearLayout>
         </com.example.liquidglass.LiquidGlassView>
     </FrameLayout>
@@ -2116,20 +2034,6 @@
                         android:gravity="center"
                         android:paddingHorizontal="14dp"
                         android:text="Cut +"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/btnModalDepthPreview"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="10dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Depth Map: Off"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp" />
 

@@ -1,33 +1,50 @@
 package com.projector.launcher.core.lock
 
 import android.content.Context
+import com.projector.launcher.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Pure JVM defaults distinguishing Release builds (no default password, UnlockMode.NONE)
+ * from Debug builds (convenience test credentials).
+ */
+object LockScreenDefaults {
+    fun shouldSeedDevCredentials(isDebug: Boolean): Boolean = isDebug
+
+    fun defaultUnlockMode(isDebug: Boolean, hasCredential: Boolean): UnlockMode = when {
+        hasCredential -> UnlockMode.PIN
+        isDebug -> UnlockMode.PIN
+        else -> UnlockMode.NONE
+    }
+}
 
 class LockScreenController(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val keyBuffer = mutableListOf<DpadKey>()
     private val pinBuffer = StringBuilder()
-    private var activeChallengeMode: UnlockMode = UnlockMode.PIN
+    private var activeChallengeMode: UnlockMode = UnlockMode.NONE
 
     init {
-        // Seed default numeric PIN "1111" once on first run so the flow is immediately testable.
-        if (!prefs.getBoolean(KEY_PIN_INITIALIZED, false)) {
-            prefs.edit()
-                .putString(KEY_NUMERIC_PIN_HASH, PinSequenceHasher.hashNumericPin(DEFAULT_NUMERIC_PIN))
-                .putInt(KEY_NUMERIC_PIN_LENGTH, DEFAULT_NUMERIC_PIN.length)
-                .putBoolean(KEY_PIN_INITIALIZED, true)
-                .apply()
-        }
-        // Seed default 3x3 pattern (0->1->2->5, shown as 1->2->3->6) once on first run.
-        if (!prefs.getBoolean(KEY_PATTERN_INITIALIZED, false)) {
-            prefs.edit()
-                .putString(KEY_PATTERN_HASH, PinSequenceHasher.hashPattern(DEFAULT_PATTERN))
-                .putInt(KEY_PATTERN_LENGTH, DEFAULT_PATTERN.size)
-                .putBoolean(KEY_PATTERN_INITIALIZED, true)
-                .apply()
+        if (LockScreenDefaults.shouldSeedDevCredentials(BuildConfig.DEBUG)) {
+            // Seed default numeric PIN "1111" once on first run in DEBUG builds only.
+            if (!prefs.getBoolean(KEY_PIN_INITIALIZED, false)) {
+                prefs.edit()
+                    .putString(KEY_NUMERIC_PIN_HASH, PinSequenceHasher.hashNumericPin(DEFAULT_NUMERIC_PIN))
+                    .putInt(KEY_NUMERIC_PIN_LENGTH, DEFAULT_NUMERIC_PIN.length)
+                    .putBoolean(KEY_PIN_INITIALIZED, true)
+                    .apply()
+            }
+            // Seed default 3x3 pattern (0->1->2->5, shown as 1->2->3->6) once on first run in DEBUG builds only.
+            if (!prefs.getBoolean(KEY_PATTERN_INITIALIZED, false)) {
+                prefs.edit()
+                    .putString(KEY_PATTERN_HASH, PinSequenceHasher.hashPattern(DEFAULT_PATTERN))
+                    .putInt(KEY_PATTERN_LENGTH, DEFAULT_PATTERN.size)
+                    .putBoolean(KEY_PATTERN_INITIALIZED, true)
+                    .apply()
+            }
         }
         activeChallengeMode = resolveDefaultChallengeMode()
     }
@@ -38,10 +55,13 @@ class LockScreenController(context: Context) {
     fun getUnlockMode(): UnlockMode {
         val raw = prefs.getString(KEY_UNLOCK_MODE, null)
         return when (raw) {
-            UnlockMode.DOTS.name -> UnlockMode.DOTS
+            UnlockMode.DOTS.name -> if (hasPattern()) UnlockMode.DOTS else UnlockMode.NONE
             UnlockMode.NONE.name -> UnlockMode.NONE
-            UnlockMode.PIN.name -> UnlockMode.PIN
-            else -> if (hasNumericPin()) UnlockMode.PIN else UnlockMode.NONE
+            UnlockMode.PIN.name -> if (hasNumericPin() || hasDpadPin()) UnlockMode.PIN else UnlockMode.NONE
+            else -> LockScreenDefaults.defaultUnlockMode(
+                isDebug = BuildConfig.DEBUG,
+                hasCredential = hasNumericPin() || hasDpadPin()
+            )
         }
     }
 
@@ -287,10 +307,31 @@ class LockScreenController(context: Context) {
 
     fun setUnlockMode(mode: UnlockMode) {
         prefs.edit().putString(KEY_UNLOCK_MODE, mode.name).apply()
-        if (mode == UnlockMode.PIN && !hasNumericPin()) {
-            setNumericPin(DEFAULT_NUMERIC_PIN)
-        } else if (mode == UnlockMode.DOTS && !hasPattern()) {
-            setPattern(DEFAULT_PATTERN)
+        if (LockScreenDefaults.shouldSeedDevCredentials(BuildConfig.DEBUG)) {
+            if (mode == UnlockMode.PIN && !hasNumericPin()) {
+                setNumericPin(DEFAULT_NUMERIC_PIN)
+            } else if (mode == UnlockMode.DOTS && !hasPattern()) {
+                setPattern(DEFAULT_PATTERN)
+            }
+        }
+        activeChallengeMode = resolveDefaultChallengeMode()
+        _state.value = buildState(stage = _state.value.stage)
+    }
+
+    fun hasCustomPin(): Boolean = hasNumericPin() || hasDpadPin()
+
+    fun hasCustomPattern(): Boolean = hasPattern()
+
+    fun clearPattern() {
+        clearFailures()
+        prefs.edit()
+            .remove(KEY_PATTERN_HASH)
+            .remove(KEY_PATTERN_LENGTH)
+            .putBoolean(KEY_PATTERN_INITIALIZED, true)
+            .apply()
+        if (prefs.getString(KEY_UNLOCK_MODE, null) == UnlockMode.DOTS.name) {
+            val fallback = if (hasNumericPin() || hasDpadPin()) UnlockMode.PIN else UnlockMode.NONE
+            prefs.edit().putString(KEY_UNLOCK_MODE, fallback.name).apply()
         }
         activeChallengeMode = resolveDefaultChallengeMode()
         _state.value = buildState(stage = _state.value.stage)
@@ -332,10 +373,14 @@ class LockScreenController(context: Context) {
         prefs.edit()
             .remove(KEY_NUMERIC_PIN_HASH)
             .remove(KEY_NUMERIC_PIN_LENGTH)
-            .putString(KEY_UNLOCK_MODE, UnlockMode.NONE.name)
             .putBoolean(KEY_PIN_INITIALIZED, true)
             .apply()
+        if (prefs.getString(KEY_UNLOCK_MODE, null) == UnlockMode.PIN.name) {
+            val fallback = if (hasPattern()) UnlockMode.DOTS else UnlockMode.NONE
+            prefs.edit().putString(KEY_UNLOCK_MODE, fallback.name).apply()
+        }
         pinBuffer.setLength(0)
+        activeChallengeMode = resolveDefaultChallengeMode()
         _state.value = buildState(stage = _state.value.stage)
     }
 

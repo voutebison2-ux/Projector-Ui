@@ -102,7 +102,7 @@ class SelfUpdateController(private val context: Context) {
                 prefs.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
 
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val releases = GitHubReleaseParser.parseReleasesList(body)
+                val releases = GitHubReleaseParser.parseReleasesList(body, includePrereleases = config.allowPrerelease)
                 if (releases.isEmpty()) {
                     _rollbacks.value = emptyList()
                     val err = UpdateState.Error("No GitHub releases with APK assets yet for ${config.owner}/${config.repo}")

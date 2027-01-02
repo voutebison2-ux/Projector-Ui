@@ -21,10 +21,11 @@ object GitHubReleaseParser {
     }
 
     /**
-     * Parses a GitHub `/releases` array response, keeping only releases with downloadable `.apk`
-     * assets, ordered newest-first by [SemVer] (falling back to original array order).
+     * Parses a GitHub `/releases` array response, keeping only published non-draft
+     * (and by default non-prerelease) releases with downloadable `.apk` assets,
+     * ordered newest-first by [SemVer] (falling back to original array order).
      */
-    fun parseReleasesList(jsonText: String): List<ReleaseInfo> {
+    fun parseReleasesList(jsonText: String, includePrereleases: Boolean = false): List<ReleaseInfo> {
         val arr = try {
             JSONArray(jsonText)
         } catch (_: Exception) {
@@ -35,6 +36,7 @@ object GitHubReleaseParser {
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             if (obj.optBoolean("draft", false)) continue
+            if (!includePrereleases && obj.optBoolean("prerelease", false)) continue
             parseReleaseObject(obj)?.let { parsed.add(it) }
         }
 
