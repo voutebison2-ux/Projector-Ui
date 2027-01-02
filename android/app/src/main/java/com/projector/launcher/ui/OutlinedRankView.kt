@@ -26,6 +26,15 @@ class OutlinedRankView @JvmOverloads constructor(
             }
         }
 
+    var strokeColor: Int = Color.argb(215, 255, 255, 255)
+        set(value) {
+            if (field != value) {
+                field = value
+                strokePaint.color = value
+                invalidate()
+            }
+        }
+
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3f * resources.displayMetrics.density

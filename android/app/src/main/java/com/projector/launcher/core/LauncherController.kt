@@ -9,6 +9,7 @@ import com.projector.launcher.core.icon.IconThemeManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Calendar
 
 /**
  * Design-agnostic facade connecting any UI layer (native Views, Compose, or WebView bridge)
@@ -26,8 +27,15 @@ class LauncherController(
     var builtinAppLauncher: ((String) -> Boolean)? = null
     var webAppLauncher: ((WebAppEntry) -> Boolean)? = null
 
+    private var sessionStartedAtMs: Long = System.currentTimeMillis()
+
     private val _state = MutableStateFlow(LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
+
+    fun notifySessionStarted(nowMs: Long = System.currentTimeMillis()) {
+        sessionStartedAtMs = nowMs
+        refresh()
+    }
 
     fun refresh() {
         val apps = appRepository.loadInstalledApps()
@@ -35,29 +43,28 @@ class LauncherController(
             .sortedByDescending { it.lastLaunchedAt }
             .take(MAX_RECENT_APPS)
 
-        val used = apps
-            .filter { it.launchCount > 0 || it.lastLaunchedAt > 0L }
-            .sortedWith(
-                compareByDescending<AppEntry> { it.launchCount }
-                    .thenByDescending { it.lastLaunchedAt }
-            )
-        val mostUsed = linkedMapOf<String, AppEntry>()
-        for (app in used) {
-            if (mostUsed.size >= MAX_MOST_USED_APPS) break
-            mostUsed[app.packageName] = app
-        }
-        if (mostUsed.size < MAX_MOST_USED_APPS) {
-            val fallback = apps.sortedWith(
-                compareByDescending<AppEntry> { it.isPinned }
-                    .thenBy { categoryRank(it.category) }
-                    .thenByDescending { it.isTvApp }
-                    .thenBy { it.label.lowercase() }
-            )
-            for (app in fallback) {
-                if (mostUsed.size >= MAX_MOST_USED_APPS) break
-                mostUsed.putIfAbsent(app.packageName, app)
-            }
-        }
+        val nowMs = System.currentTimeMillis()
+        val hourOfDay = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
+        val period = DayPeriod.periodForHour(hourOfDay)
+        val startupCtx = AppRecommendationScorer.isStartupContext(sessionStartedAtMs, nowMs)
+        val recommendedApps = AppRecommendationScorer.rank(
+            apps = apps,
+            signalProvider = { app ->
+                AppUsageSignals(
+                    packageName = app.packageName,
+                    lastLaunchedAt = app.lastLaunchedAt,
+                    totalLaunches = app.launchCount,
+                    periodLaunches = appRepository.getPeriodLaunchCount(app.packageName, period),
+                    startupLaunches = appRepository.getStartupLaunchCount(app.packageName),
+                    isPinned = app.isPinned,
+                    isTvApp = app.isTvApp,
+                    categoryRank = categoryRank(app.category)
+                )
+            },
+            nowMs = nowMs,
+            isStartupContext = startupCtx,
+            limit = MAX_MOST_USED_APPS
+        )
 
         val mirroringApp = appRepository.findMirroringApp(apps)
         val hdmiSources = hdmiController.listHdmiSources(apps)
@@ -66,7 +73,7 @@ class LauncherController(
         _state.value = LauncherState(
             apps = apps,
             recentApps = recentApps,
-            mostUsedApps = mostUsed.values.toList(),
+            mostUsedApps = recommendedApps,
             mirroringApp = mirroringApp,
             hdmiSources = hdmiSources,
             status = status
@@ -87,10 +94,12 @@ class LauncherController(
     }
 
     fun launchApp(packageName: String): Boolean {
+        val nowMs = System.currentTimeMillis()
+        val startupCtx = AppRecommendationScorer.isStartupContext(sessionStartedAtMs, nowMs)
         if (BuiltinApps.isBuiltin(packageName)) {
             val launched = builtinAppLauncher?.invoke(packageName) == true
             if (launched) {
-                appRepository.recordLaunch(packageName)
+                appRepository.recordLaunch(packageName, timestampMs = nowMs, isStartupContext = startupCtx)
                 refresh()
             }
             return launched
@@ -99,7 +108,7 @@ class LauncherController(
             val webApp = appRepository.webAppStore.findByPackage(packageName) ?: return false
             val launched = webAppLauncher?.invoke(webApp) == true
             if (launched) {
-                appRepository.recordLaunch(packageName)
+                appRepository.recordLaunch(packageName, timestampMs = nowMs, isStartupContext = startupCtx)
                 refresh()
             }
             return launched
@@ -107,7 +116,7 @@ class LauncherController(
         val intent = appRepository.getLaunchIntent(packageName) ?: return false
         return try {
             context.startActivity(intent)
-            appRepository.recordLaunch(packageName)
+            appRepository.recordLaunch(packageName, timestampMs = nowMs, isStartupContext = startupCtx)
             refresh()
             true
         } catch (_: ActivityNotFoundException) {
@@ -154,7 +163,9 @@ class LauncherController(
     fun launchHdmi(source: HdmiSource): Boolean {
         val launched = hdmiController.launchHdmi(source)
         if (launched && source.fallbackPackage != null) {
-            appRepository.recordLaunch(source.fallbackPackage)
+            val nowMs = System.currentTimeMillis()
+            val startupCtx = AppRecommendationScorer.isStartupContext(sessionStartedAtMs, nowMs)
+            appRepository.recordLaunch(source.fallbackPackage, timestampMs = nowMs, isStartupContext = startupCtx)
             refresh()
         }
         return launched

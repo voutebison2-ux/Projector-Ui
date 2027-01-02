@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -26,8 +27,8 @@ class SeriesArtworkService(private val diskCacheDir: File? = null) {
     }
 
     private val infoCache = LruCache<String, SeriesArtworkInfo>(24)
-    private val posterCache = LruCache<String, Bitmap>(8)
-    private val backdropCache = LruCache<String, Bitmap>(4)
+    private val posterCache = LruCache<String, Bitmap>(16)
+    private val backdropCache = LruCache<String, Bitmap>(8)
 
     fun getCachedInfo(query: String): SeriesArtworkInfo? = infoCache.get(query)
     fun getCachedPoster(query: String): Bitmap? = posterCache.get(query)?.takeIf { !it.isRecycled }
@@ -44,26 +45,31 @@ class SeriesArtworkService(private val diskCacheDir: File? = null) {
 
             val encoded = URLEncoder.encode(query, "UTF-8")
             val endpoint = "https://api.tvmaze.com/singlesearch/shows?q=$encoded&embed=images"
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "ProjectorLauncher/2.00.000")
+            for (attempt in 0..1) {
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("User-Agent", "ProjectorLauncher/2.01.000")
+                    }
+                    if (conn.responseCode in 200..299) {
+                        val json = conn.inputStream.bufferedReader().use { it.readText() }
+                        return@withContext SeriesArtworkParser.parseShowArtwork(query, json)?.also {
+                            writeDiskInfo(query, json)
+                            infoCache.put(query, it)
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Retry once on transient failure
+                } finally {
+                    conn?.disconnect()
                 }
-                if (conn.responseCode !in 200..299) return@withContext null
-                val json = conn.inputStream.bufferedReader().use { it.readText() }
-                SeriesArtworkParser.parseShowArtwork(query, json)?.also {
-                    writeDiskInfo(query, json)
-                    infoCache.put(query, it)
-                }
-            } catch (_: Exception) {
-                null
-            } finally {
-                conn?.disconnect()
+                if (attempt == 0) delay(350L)
             }
+            null
         }
     }
 
@@ -93,30 +99,34 @@ class SeriesArtworkService(private val diskCacheDir: File? = null) {
         }
     }
 
-    suspend fun fetchPoster(query: String, url: String): Bitmap? {
-        getCachedPoster(query)?.let { return it }
+    suspend fun fetchPoster(query: String, url: String): Bitmap? = fetchDirectPoster(query, url)
+
+    suspend fun fetchDirectPoster(cacheKey: String, url: String): Bitmap? {
+        getCachedPoster(cacheKey)?.let { return it }
         return withContext(Dispatchers.IO) {
-            readDiskBitmap("poster", query)?.let { cached ->
-                posterCache.put(query, cached)
+            readDiskBitmap("poster", cacheKey)?.let { cached ->
+                posterCache.put(cacheKey, cached)
                 return@withContext cached
             }
-            downloadBitmapSampled(url, MAX_POSTER_W, MAX_POSTER_H)?.also { bmp ->
-                writeDiskBitmap("poster", query, bmp, quality = 88)
-                posterCache.put(query, bmp)
+            downloadBitmapSampledWithRetry(url, MAX_POSTER_W, MAX_POSTER_H)?.also { bmp ->
+                writeDiskBitmap("poster", cacheKey, bmp, quality = 88)
+                posterCache.put(cacheKey, bmp)
             }
         }
     }
 
-    suspend fun fetchBackdrop(query: String, url: String): Bitmap? {
-        getCachedBackdrop(query)?.let { return it }
+    suspend fun fetchBackdrop(query: String, url: String): Bitmap? = fetchDirectBackdrop(query, url)
+
+    suspend fun fetchDirectBackdrop(cacheKey: String, url: String): Bitmap? {
+        getCachedBackdrop(cacheKey)?.let { return it }
         return withContext(Dispatchers.IO) {
-            readDiskBitmap("bg", query)?.let { cached ->
-                backdropCache.put(query, cached)
+            readDiskBitmap("bg", cacheKey)?.let { cached ->
+                backdropCache.put(cacheKey, cached)
                 return@withContext cached
             }
-            downloadBitmapSampled(url, MAX_BACKDROP_W, MAX_BACKDROP_H)?.also { bmp ->
-                writeDiskBitmap("bg", query, bmp, quality = 86)
-                backdropCache.put(query, bmp)
+            downloadBitmapSampledWithRetry(url, MAX_BACKDROP_W, MAX_BACKDROP_H)?.also { bmp ->
+                writeDiskBitmap("bg", cacheKey, bmp, quality = 86)
+                backdropCache.put(cacheKey, bmp)
             }
         }
     }
@@ -191,6 +201,13 @@ class SeriesArtworkService(private val diskCacheDir: File? = null) {
     private fun safeKey(raw: String): String {
         val digest = MessageDigest.getInstance("SHA-1").digest(raw.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
         return digest.take(10).joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+
+    private suspend fun downloadBitmapSampledWithRetry(url: String, reqW: Int, reqH: Int): Bitmap? {
+        val first = downloadBitmapSampled(url, reqW, reqH)
+        if (first != null) return first
+        delay(350L)
+        return downloadBitmapSampled(url, reqW, reqH)
     }
 
     private fun downloadBitmapSampled(url: String, reqW: Int, reqH: Int): Bitmap? {

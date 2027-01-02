@@ -103,7 +103,6 @@ class ProjectorEngine(context: Context) {
     val wallpapersVersion: StateFlow<Int> = _wallpapersVersion.asStateFlow()
 
     val sleepTimer = SleepTimerController(engineScope) {
-        _nightDimAlpha.value = launcher.systemController.setNightDimAlpha(0.65f)
         loadActiveWallpaper(forceReload = false)
         lockScreen.lockNow()
     }
@@ -212,6 +211,16 @@ class ProjectorEngine(context: Context) {
         )
     }
 
+    fun scheduleAutoPreRenderWallpaperDepth() {
+        scheduler.enqueue(key = "auto_prerender_wallpapers", priority = ProcessingPriority.BACKGROUND) {
+            preRenderCache.preRenderWallpapersDepthIfNeeded(
+                wallpapers = wallpapers,
+                depthEstimator = depthEstimator,
+                maxWallpaperWidth = _debugLimits.value.maxWallpaperWidth()
+            )
+        }
+    }
+
     fun clearPreRenderCache() {
         preRenderCache.clearAll()
     }
@@ -283,6 +292,7 @@ class ProjectorEngine(context: Context) {
         val degrees = wallpapers.rotateNext90(option.id)
         preRenderCache.invalidateWallpaper(option.id)
         loadActiveWallpaper(forceReload = true)
+        scheduleAutoPreRenderWallpaperDepth()
         _wallpapersVersion.value++
         return degrees
     }
@@ -290,6 +300,7 @@ class ProjectorEngine(context: Context) {
     fun importWallpaperUri(uri: Uri): WallpaperOption? {
         val imported = wallpapers.importFromUri(uri) ?: return null
         selectWallpaper(imported)
+        scheduleAutoPreRenderWallpaperDepth()
         return imported
     }
 

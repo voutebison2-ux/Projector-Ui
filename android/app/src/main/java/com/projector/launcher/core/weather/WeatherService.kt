@@ -16,6 +16,7 @@ data class WeatherSnapshot(
     val fetchedAtMs: Long
 ) {
     fun pillText(): String = if (city.isNotBlank()) "$icon ${tempC}°C · $city" else "$icon ${tempC}°C"
+    fun minimalText(): String = "${tempC}°C"
 }
 
 /**

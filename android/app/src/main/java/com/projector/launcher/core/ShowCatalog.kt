@@ -16,7 +16,10 @@ data class ShowCardItem(
     val targetAppHints: List<String>,
     val colorTop: Int,
     val colorBottom: Int,
-    val accent: Int
+    val accent: Int,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val recTitle: com.projector.launcher.core.recs.Title? = null
 )
 
 /**

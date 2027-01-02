@@ -13,6 +13,7 @@ import com.projector.launcher.R
 import com.projector.launcher.core.browser.WebAppStore
 import com.projector.launcher.core.browser.WebAppUrl
 import com.projector.launcher.core.icon.IconThemeManager
+import java.util.Calendar
 
 data class AppVisual(
     val drawable: Drawable?,
@@ -225,12 +226,31 @@ class AppRepository(
         }
     }
 
-    fun recordLaunch(packageName: String, timestampMs: Long = System.currentTimeMillis()) {
+    fun recordLaunch(
+        packageName: String,
+        timestampMs: Long = System.currentTimeMillis(),
+        hourOfDay: Int = Calendar.getInstance().apply { timeInMillis = timestampMs }.get(Calendar.HOUR_OF_DAY),
+        isStartupContext: Boolean = false
+    ) {
         val nextCount = getLaunchCount(packageName) + 1
-        prefs.edit()
+        val period = DayPeriod.periodForHour(hourOfDay)
+        val nextPeriodCount = getPeriodLaunchCount(packageName, period) + 1
+        val editor = prefs.edit()
             .putLong(KEY_LAST_LAUNCH_PREFIX + packageName, timestampMs)
             .putInt(KEY_LAUNCH_COUNT_PREFIX + packageName, nextCount)
-            .apply()
+            .putInt(KEY_PERIOD_LAUNCH_PREFIX + period.name + "_" + packageName, nextPeriodCount)
+        if (isStartupContext) {
+            editor.putInt(KEY_STARTUP_LAUNCH_PREFIX + packageName, getStartupLaunchCount(packageName) + 1)
+        }
+        editor.apply()
+    }
+
+    fun getPeriodLaunchCount(packageName: String, period: DayPeriod): Int {
+        return prefs.getInt(KEY_PERIOD_LAUNCH_PREFIX + period.name + "_" + packageName, 0)
+    }
+
+    fun getStartupLaunchCount(packageName: String): Int {
+        return prefs.getInt(KEY_STARTUP_LAUNCH_PREFIX + packageName, 0)
     }
 
     fun getLastLaunchTime(packageName: String): Long {
@@ -361,6 +381,8 @@ class AppRepository(
         private const val PREFS_NAME = "projector_launcher_prefs"
         private const val KEY_LAST_LAUNCH_PREFIX = "last_launch_"
         private const val KEY_LAUNCH_COUNT_PREFIX = "launch_count_"
+        private const val KEY_PERIOD_LAUNCH_PREFIX = "period_launch_"
+        private const val KEY_STARTUP_LAUNCH_PREFIX = "startup_launch_"
         private const val KEY_OVERRIDE_MIRRORING = "override_mirroring_pkg"
         private const val KEY_OVERRIDE_HDMI = "override_hdmi_pkg"
         private const val KEY_PINNED_PACKAGES = "pinned_packages"

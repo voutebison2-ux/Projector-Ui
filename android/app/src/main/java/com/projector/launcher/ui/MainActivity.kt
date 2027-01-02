@@ -11,6 +11,8 @@ import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -145,7 +147,7 @@ class MainActivity : Activity() {
 
     private enum class HomeTab { HOME, APPS, HDMI, SETTINGS }
     private enum class EditorTab { IMAGE, DEPTH, POSITION, STYLE }
-    private enum class SettingsCategory { DISPLAY_LOCK, PICTURE_COLOR, TASTE, SECURITY_PROXIMITY, WIFI, BLUETOOTH, AUDIO, UPDATES }
+    private enum class SettingsCategory { CONNECTIONS, DISPLAY, APP_SETTINGS, AUDIO }
     private enum class AppFilter(val label: String, val category: AppCategory?) {
         ALL("All", null),
         PINNED("Pinned", null),
@@ -279,15 +281,18 @@ class MainActivity : Activity() {
     private var homeScrollAnimator: android.animation.ObjectAnimator? = null
     private lateinit var txtWallpaperCount: TextView
     private lateinit var homeHdmiRow: LinearLayout
+    private lateinit var hdmiFrostedScrim: View
     private lateinit var hdmiContainer: LinearLayout
+    private lateinit var startupSplashOverlay: View
+    private lateinit var startupSplashLogo: View
+    private lateinit var txtStartupSplashWordmark: TextView
+    private lateinit var startupSplashAccentBar: View
 
     // Real QWEA0 LiquidGlassView instances
     private lateinit var glassNavRail: LiquidGlassView
     private lateinit var glassSettingsSidebar: LiquidGlassView
     private lateinit var glassSettingsDetail: LiquidGlassView
-    private lateinit var glassProximityBadge: LiquidGlassView
     private lateinit var glassLockMedia: LiquidGlassView
-    private lateinit var glassLockActions: LiquidGlassView
     private lateinit var unlockContentContainer: View
     private lateinit var glassPinDisplay: LiquidGlassView
     private lateinit var glassSwitchChallenge: LiquidGlassView
@@ -325,9 +330,10 @@ class MainActivity : Activity() {
     private lateinit var depthLockView: ParallaxDepthView
     private lateinit var adaptiveClockView: AdaptiveLockClockView
     private lateinit var imgPinBackdrop: ImageView
-    private lateinit var txtProximityBadge: TextView
+    private lateinit var imgLockMediaArt: ImageView
     private lateinit var txtLockMediaTitle: TextView
     private lateinit var txtLockMediaSubtitle: TextView
+    private lateinit var pbLockMediaProgress: ProgressBar
     private lateinit var btnMediaPlayPause: TextView
     private lateinit var txtPinValue: TextView
     private lateinit var txtPinHint: TextView
@@ -344,7 +350,7 @@ class MainActivity : Activity() {
     private lateinit var btnClockColor: TextView
     private lateinit var btnToggleDate: TextView
     private lateinit var btnToggleMediaPlayer: TextView
-    private lateinit var dimOverlay: View
+    private var editorOpenedFromSettings = false
 
     private lateinit var appsAdapter: AppGridAdapter
     private lateinit var mostUsedAdapter: AppGridAdapter
@@ -357,7 +363,7 @@ class MainActivity : Activity() {
     private var activeBackdropQuery: String? = null
     private var selectedWifiSsid: String? = null
     private var currentTab: HomeTab = HomeTab.HOME
-    private var currentSettingsCat: SettingsCategory = SettingsCategory.DISPLAY_LOCK
+    private var currentSettingsCat: SettingsCategory = SettingsCategory.CONNECTIONS
     private var lastLockStage: LockStage? = null
     private var lastObservedFailedAttempts = 0
     private var networkAutoScanJob: Job? = null
@@ -446,15 +452,17 @@ class MainActivity : Activity() {
         engine.lockMedia.refresh()
         selectTab(HomeTab.HOME)
         selectEditorTab(EditorTab.IMAGE)
-        selectSettingsCategory(SettingsCategory.DISPLAY_LOCK)
+        selectSettingsCategory(SettingsCategory.CONNECTIONS)
         updateThresholdLabel(engine.wallpapers.getDepthThreshold())
+        refreshRecommendedShowsRow()
+        engine.scheduleAutoPreRenderWallpaperDepth()
+        runStartupSplashAnimation()
 
         uiScope.launch { engine.launcher.state.collectLatest { renderLauncher(it) } }
         uiScope.launch { engine.lockScreen.state.collectLatest { renderLockState(it) } }
         uiScope.launch { engine.clockStyle.collectLatest { renderClockStyle(it) } }
         uiScope.launch { engine.sceneBackdrop.state.collectLatest { renderScene(it) } }
         uiScope.launch { engine.sleepTimer.state.collectLatest { renderSleepState(it) } }
-        uiScope.launch { engine.nightDimAlpha.collectLatest { renderDimOverlay(it) } }
         uiScope.launch { engine.wallpapersVersion.collectLatest { refreshWallpaperList() } }
         uiScope.launch { engine.proximity.state.collectLatest { renderProximity(it) } }
         uiScope.launch { engine.lockMedia.state.collectLatest { renderLockMedia(it) } }
@@ -467,7 +475,7 @@ class MainActivity : Activity() {
                     lastFastModeState = it.fastModeEnabled
                     applyDebugLimits(engine.debugLimits.value)
                 }
-                if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK)) {
+                if (isSettingsShowing(SettingsCategory.APP_SETTINGS)) {
                     renderSettingsCategory()
                 }
             }
@@ -476,6 +484,7 @@ class MainActivity : Activity() {
         uiScope.launch {
             recommendations.log.collectLatest {
                 refreshContinueWatching(triggerBackdrop = false)
+                refreshRecommendedShowsRow()
             }
         }
         uiScope.launch {
@@ -486,18 +495,46 @@ class MainActivity : Activity() {
         uiScope.launch {
             color.status.collectLatest {
                 ColorService.update(this@MainActivity, run = it.systemWide && it.calibrated && it.enabled)
-                if (isSettingsShowing(SettingsCategory.PICTURE_COLOR)) renderSettingsCategory()
+                if (isSettingsShowing(SettingsCategory.DISPLAY)) renderSettingsCategory()
             }
         }
-        uiScope.launch { engine.networkBt.wifiSummary.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
-        uiScope.launch { engine.networkBt.wifiNetworks.collectLatest { if (isSettingsShowing(SettingsCategory.WIFI)) renderSettingsCategory() } }
-        uiScope.launch { engine.networkBt.btStatus.collectLatest { if (isSettingsShowing(SettingsCategory.BLUETOOTH)) renderSettingsCategory() } }
-        uiScope.launch { engine.networkBt.btDevices.collectLatest { if (isSettingsShowing(SettingsCategory.BLUETOOTH)) renderSettingsCategory() } }
+        uiScope.launch { engine.networkBt.wifiSummary.collectLatest { if (isSettingsShowing(SettingsCategory.CONNECTIONS)) renderSettingsCategory() } }
+        uiScope.launch { engine.networkBt.wifiNetworks.collectLatest { if (isSettingsShowing(SettingsCategory.CONNECTIONS)) renderSettingsCategory() } }
+        uiScope.launch { engine.networkBt.btStatus.collectLatest { if (isSettingsShowing(SettingsCategory.CONNECTIONS)) renderSettingsCategory() } }
+        uiScope.launch { engine.networkBt.btDevices.collectLatest { if (isSettingsShowing(SettingsCategory.CONNECTIONS)) renderSettingsCategory() } }
         uiScope.launch {
             engine.updater.rollbacks.collectLatest {
                 latestRollbacks = it
-                if (isSettingsShowing(SettingsCategory.UPDATES)) renderSettingsCategory()
+                if (isSettingsShowing(SettingsCategory.APP_SETTINGS)) renderSettingsCategory()
             }
+        }
+    }
+
+    private fun runStartupSplashAnimation() {
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        startupSplashOverlay.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(9, 12, 18))
+        txtStartupSplashWordmark.setTextColor(if (isLight) Color.rgb(15, 23, 42) else Color.WHITE)
+        startupSplashAccentBar.setBackgroundColor(if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198))
+        startupSplashOverlay.alpha = 1f
+        startupSplashOverlay.visibility = View.VISIBLE
+        startupSplashLogo.alpha = 0f
+        startupSplashLogo.scaleX = 0.90f
+        startupSplashLogo.scaleY = 0.90f
+        rootFrame.post {
+            startupSplashLogo.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(150L)
+                .withEndAction {
+                    startupSplashOverlay.animate()
+                        .alpha(0f)
+                        .setStartDelay(110L)
+                        .setDuration(170L)
+                        .withEndAction { startupSplashOverlay.visibility = View.GONE }
+                        .start()
+                }
+                .start()
         }
     }
 
@@ -564,14 +601,17 @@ class MainActivity : Activity() {
         refreshContinueWatching(triggerBackdrop = true)
         txtWallpaperCount = findViewById(R.id.txtWallpaperCount)
         homeHdmiRow = findViewById(R.id.homeHdmiRow)
+        hdmiFrostedScrim = findViewById(R.id.hdmiFrostedScrim)
         hdmiContainer = findViewById(R.id.hdmiContainer)
+        startupSplashOverlay = findViewById(R.id.startupSplashOverlay)
+        startupSplashLogo = findViewById(R.id.startupSplashLogo)
+        txtStartupSplashWordmark = findViewById(R.id.txtStartupSplashWordmark)
+        startupSplashAccentBar = findViewById(R.id.startupSplashAccentBar)
 
         glassNavRail = findViewById(R.id.glassNavRail)
         glassSettingsSidebar = findViewById(R.id.glassSettingsSidebar)
         glassSettingsDetail = findViewById(R.id.glassSettingsDetail)
-        glassProximityBadge = findViewById(R.id.glassProximityBadge)
         glassLockMedia = findViewById(R.id.glassLockMedia)
-        glassLockActions = findViewById(R.id.glassLockActions)
         unlockContentContainer = findViewById(R.id.unlockContentContainer)
         glassPinDisplay = findViewById(R.id.glassPinDisplay)
         glassSwitchChallenge = findViewById(R.id.glassSwitchChallenge)
@@ -606,9 +646,17 @@ class MainActivity : Activity() {
         depthLockView = findViewById(R.id.depthLockView)
         adaptiveClockView = findViewById(R.id.adaptiveClockView)
         imgPinBackdrop = findViewById(R.id.imgPinBackdrop)
-        txtProximityBadge = findViewById(R.id.txtProximityBadge)
+        imgLockMediaArt = findViewById(R.id.imgLockMediaArt)
+        val artRadius = 12f * resources.displayMetrics.density
+        imgLockMediaArt.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, artRadius)
+            }
+        }
+        imgLockMediaArt.clipToOutline = true
         txtLockMediaTitle = findViewById(R.id.txtLockMediaTitle)
         txtLockMediaSubtitle = findViewById(R.id.txtLockMediaSubtitle)
+        pbLockMediaProgress = findViewById(R.id.pbLockMediaProgress)
         btnMediaPlayPause = findViewById(R.id.btnMediaPlayPause)
         txtPinValue = findViewById(R.id.txtPinValue)
         txtPinHint = findViewById(R.id.txtPinHint)
@@ -625,7 +673,6 @@ class MainActivity : Activity() {
         btnClockColor = findViewById(R.id.btnClockColor)
         btnToggleDate = findViewById(R.id.btnToggleDate)
         btnToggleMediaPlayer = findViewById(R.id.btnToggleMediaPlayer)
-        dimOverlay = findViewById(R.id.dimOverlay)
         liquidDropHud = findViewById(R.id.liquidDropHud)
         screensaverView = findViewById(R.id.screensaverView)
         txtHomeWeather = findViewById(R.id.txtHomeWeather)
@@ -709,14 +756,10 @@ class MainActivity : Activity() {
             HomeTab.SETTINGS to findViewById(R.id.paneSettings)
         )
         setCats = mapOf(
-            SettingsCategory.DISPLAY_LOCK to findViewById(R.id.setCatDisplay),
-            SettingsCategory.PICTURE_COLOR to findViewById(R.id.setCatPicture),
-            SettingsCategory.TASTE to findViewById(R.id.setCatTaste),
-            SettingsCategory.SECURITY_PROXIMITY to findViewById(R.id.setCatSecurity),
-            SettingsCategory.WIFI to findViewById(R.id.setCatWifi),
-            SettingsCategory.BLUETOOTH to findViewById(R.id.setCatBluetooth),
-            SettingsCategory.AUDIO to findViewById(R.id.setCatAudio),
-            SettingsCategory.UPDATES to findViewById(R.id.setCatUpdates)
+            SettingsCategory.CONNECTIONS to findViewById(R.id.setCatConnections),
+            SettingsCategory.DISPLAY to findViewById(R.id.setCatDisplay),
+            SettingsCategory.APP_SETTINGS to findViewById(R.id.setCatAppSettings),
+            SettingsCategory.AUDIO to findViewById(R.id.setCatAudio)
         )
         edTabs = mapOf(
             EditorTab.IMAGE to findViewById(R.id.edTabImage),
@@ -801,8 +844,8 @@ class MainActivity : Activity() {
         }
         val radius = when {
             glass in pinGlassViews && glass !== glassPinDisplay && glass !== glassSwitchChallenge -> 999f * d
-            glass === glassNavRail || glass === glassSearchBubble || glass === glassProximityBadge ||
-                glass === glassLockActions || glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
+            glass === glassNavRail || glass === glassSearchBubble ||
+                glass === glassPinDisplay || glass === glassSwitchChallenge -> 999f * d
             else -> 14f * d
         }
         glass.enableDynamicBackground = false
@@ -850,14 +893,11 @@ class MainActivity : Activity() {
             rootFrame.setBackgroundColor(bg)
             homeContainer.setBackgroundColor(bg)
             topBrandBar.setBackgroundColor(if (isLight) Color.rgb(237, 241, 247) else Color.rgb(13, 16, 22))
-            txtHomeWeather.background = RecsUi.rounded(
-                if (isLight) Color.rgb(230, 236, 245) else Color.rgb(35, 41, 54),
-                12f * resources.displayMetrics.density
-            )
+            txtHomeWeather.background = null
+            txtLockWeather.background = null
             (listOf(
                 glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
-                glassProximityBadge, glassLockMedia,
-                glassLockActions, glassEditorDock
+                glassLockMedia, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
         } else {
             depthHomeBackdrop.visibility = View.VISIBLE
@@ -865,7 +905,8 @@ class MainActivity : Activity() {
             homeContainer.setBackgroundColor(Color.TRANSPARENT)
             rootFrame.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(13, 16, 22))
             topBrandBar.setBackgroundColor(if (isLight) Color.argb(188, 244, 247, 252) else Color.argb(88, 16, 20, 28))
-            txtHomeWeather.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+            txtHomeWeather.background = null
+            txtLockWeather.background = null
             setupLiquidGlass()
             dynamicHomeGlassCards.forEach {
                 it.backdropSource = homeBackdropLayer
@@ -893,21 +934,17 @@ class MainActivity : Activity() {
         navTabs[HomeTab.SETTINGS]?.text = strings.navSettings
 
         txtShowsHeader.text = strings.recommendedShows
-        txtMostUsedHeader.text = strings.mostUsedApps
+        txtMostUsedHeader.text = strings.recommendedApps
         txtHdmiHeader.text = strings.hdmiAndInputs
         txtSettingsSidebarHeader.text = strings.settingsHeader
         if (continueWatchingItems.isNotEmpty()) {
             renderHeroSlide(animateDir = 0, loadBackdrop = false)
         }
 
-        setCats[SettingsCategory.DISPLAY_LOCK]?.text = strings.catDisplayLock
-        setCats[SettingsCategory.PICTURE_COLOR]?.text = strings.catPictureColor
-        setCats[SettingsCategory.TASTE]?.text = strings.catTaste
-        setCats[SettingsCategory.SECURITY_PROXIMITY]?.text = strings.catSecurity
-        setCats[SettingsCategory.WIFI]?.text = strings.catWifi
-        setCats[SettingsCategory.BLUETOOTH]?.text = strings.catBluetooth
-        setCats[SettingsCategory.AUDIO]?.text = strings.catAudio
-        setCats[SettingsCategory.UPDATES]?.text = strings.catUpdates
+        setCats[SettingsCategory.CONNECTIONS]?.text = strings.catConnections
+        setCats[SettingsCategory.DISPLAY]?.text = strings.catDisplay
+        setCats[SettingsCategory.APP_SETTINGS]?.text = strings.catAppSettings
+        setCats[SettingsCategory.AUDIO]?.text = strings.catAudioClean
 
         etUniversalSearch.hint = strings.search
         txtSearchEmptyCenter.text = strings.search
@@ -934,7 +971,6 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.btnViewerPrev).text = strings.prev
         findViewById<TextView>(R.id.btnViewerNext).text = strings.next
         findViewById<TextView>(R.id.btnViewerClose).text = strings.back
-        findViewById<TextView>(R.id.btnLockPickImage).text = strings.customize
         edTabs[EditorTab.IMAGE]?.text = strings.edTabImage
         edTabs[EditorTab.DEPTH]?.text = strings.edTabDepth
         edTabs[EditorTab.POSITION]?.text = strings.edTabPosition
@@ -968,7 +1004,11 @@ class MainActivity : Activity() {
         txtSearchStatus.setTextColor(mutedColor)
         txtSearchAppsHeader.setTextColor(accentColor)
         txtSearchShowsHeader.setTextColor(accentColor)
-        txtHomeWeather.setTextColor(textColor)
+        txtHomeWeather.setTextColor(if (isLight) Color.rgb(51, 65, 85) else Color.rgb(203, 213, 225))
+        hdmiFrostedScrim.background = RecsUi.rounded(
+            if (isLight) Color.argb(136, 238, 242, 248) else Color.argb(82, 9, 13, 22),
+            20f * d
+        )
 
         searchOverlay.setBackgroundColor(Color.TRANSPARENT)
         listOf(storageOverlay, galleryOverlay, fileExplorerOverlay, webRemoteOverlay, iconEditorOverlay, allShowsOverlay).forEach {
@@ -995,7 +1035,7 @@ class MainActivity : Activity() {
         applySeriesBackdropMode(prefs.seriesBackdropMode)
         refreshWeatherIfEnabled(force = false)
         resetIdleScreensaverTimer()
-        if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK) || isSettingsShowing(SettingsCategory.AUDIO)) {
+        if (isSettingsShowing(SettingsCategory.DISPLAY) || isSettingsShowing(SettingsCategory.AUDIO)) {
             renderSettingsCategory()
         }
     }
@@ -1005,6 +1045,8 @@ class MainActivity : Activity() {
         engine.launcher.evictVisualCache()
         if (::appsAdapter.isInitialized) appsAdapter.notifyDataSetChanged()
         if (::mostUsedAdapter.isInitialized) mostUsedAdapter.notifyDataSetChanged()
+        if (::showsAdapter.isInitialized) showsAdapter.notifyDataSetChanged()
+        if (::allShowsAdapter.isInitialized) allShowsAdapter.notifyDataSetChanged()
         rootFrame.setBackgroundColor(if (isLight) Color.rgb(238, 242, 248) else Color.rgb(13, 16, 22))
         homeBackdropScrim.setBackgroundResource(if (isLight) R.drawable.home_backdrop_scrim_light else R.drawable.home_backdrop_scrim)
         topBrandBar.setBackgroundColor(if (isLight) Color.argb(188, 244, 247, 252) else Color.argb(88, 16, 20, 28))
@@ -1018,6 +1060,7 @@ class MainActivity : Activity() {
         txtVersion.setTextColor(secondaryText)
         txtStatus.setTextColor(secondaryText)
         txtClock.setTextColor(primaryText)
+        txtHomeWeather.setTextColor(secondaryText)
         txtHeroSeriesInfo.setTextColor(secondaryText)
         txtShowsHeader.setTextColor(primaryText)
         txtMostUsedHeader.setTextColor(primaryText)
@@ -1039,6 +1082,7 @@ class MainActivity : Activity() {
         refreshSettingsCatVisuals()
         renderAppsFilterBar(latestAllApps)
         rebuildHomeHdmiRow(engine.launcher.state.value)
+        rebuildHdmiPane(engine.launcher.state.value)
         if (currentTab == HomeTab.SETTINGS) renderSettingsCategory()
     }
 
@@ -1200,8 +1244,7 @@ class MainActivity : Activity() {
     private fun applyDebugLimits(limits: DebugLimitsConfig) {
         val allGlass = listOf(
             glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
-            glassProximityBadge, glassLockMedia,
-            glassLockActions, glassEditorDock
+            glassLockMedia, glassEditorDock
         ) + dynamicHomeGlassCards
         allGlass.forEach { applyBendParamsTo(it, limits) }
 
@@ -1228,9 +1271,7 @@ class MainActivity : Activity() {
         configureLiveGlass(glassSettingsDetail, homeBackdropLayer, pressScale = 1.0f, dynamic = false)
         glassSettingsDetail.enablePressEffect = false
 
-        configureLiveGlass(glassProximityBadge, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
         configureLiveGlass(glassLockMedia, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
-        configureLiveGlass(glassLockActions, lockWallpaperHost, pressScale = 1.02f, dynamic = false)
         configureLiveGlass(glassEditorDock, lockWallpaperHost, pressScale = 1.0f, dynamic = false)
         glassEditorDock.enablePressEffect = false
 
@@ -1255,8 +1296,7 @@ class MainActivity : Activity() {
         if (isCleanMatte()) {
             (listOf(
                 glassNavRail, glassSearchBubble, glassSettingsSidebar, glassSettingsDetail,
-                glassProximityBadge, glassLockMedia,
-                glassLockActions, glassEditorDock
+                glassLockMedia, glassEditorDock
             ) + pinGlassViews + dynamicHomeGlassCards).forEach { applyMatteSurfaceTo(it) }
         }
     }
@@ -1299,7 +1339,7 @@ class MainActivity : Activity() {
             ScreenTransitionAnimator.animateAppCloseReturn(homeContainer, panes[currentTab], glassNavRail)
         }
         recommendations.update { it.returned(System.currentTimeMillis()) }
-        if (isSettingsShowing(SettingsCategory.TASTE)) renderSettingsCategory()
+        if (isSettingsShowing(SettingsCategory.APP_SETTINGS)) renderSettingsCategory()
         uiScope.launch { askForRating() }
     }
 
@@ -1473,8 +1513,7 @@ class MainActivity : Activity() {
         val lockState = engine.lockScreen.state.value
         if (lockState.stage == LockStage.CLOCK) {
             val focusedId = currentFocus?.id
-            val onLockControl = focusedId == R.id.btnLockPickImage ||
-                focusedId == R.id.btnMediaPrev ||
+            val onLockControl = focusedId == R.id.btnMediaPrev ||
                 focusedId == R.id.btnMediaPlayPause ||
                 focusedId == R.id.btnMediaNext
             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1494,13 +1533,8 @@ class MainActivity : Activity() {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (!onLockControl) {
-                            val target = if (engine.clockStyle.value.showMediaPlayer) {
-                                R.id.btnMediaPlayPause
-                            } else {
-                                R.id.btnLockPickImage
-                            }
-                            findViewById<View>(target).requestFocus()
+                        if (!onLockControl && glassLockMedia.visibility == View.VISIBLE) {
+                            findViewById<View>(R.id.btnMediaPlayPause).requestFocus()
                             return true
                         }
                         return super.dispatchKeyEvent(event)
@@ -1577,8 +1611,8 @@ class MainActivity : Activity() {
             }
         } else if (requestCode == REQ_RECOMMENDATIONS && resultCode == RecommendationsActivity.RESULT_OPEN_SETTINGS) {
             selectTab(HomeTab.SETTINGS)
-            selectSettingsCategory(SettingsCategory.TASTE)
-            setCats[SettingsCategory.TASTE]?.requestFocus()
+            selectSettingsCategory(SettingsCategory.APP_SETTINGS)
+            setCats[SettingsCategory.APP_SETTINGS]?.requestFocus()
         } else if (requestCode == REQ_PICK_CUSTOM_ICON && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             val pkg = editingIconPackage ?: return
@@ -1599,24 +1633,41 @@ class MainActivity : Activity() {
             { item, cardView, titleView, metaView ->
                 cardView.tag = item.id
                 cardView.accentColor = item.accent
-                val cachedPoster = engine.seriesArtwork.getCachedPoster(item.query)
+                val directUrl = item.posterUrl
+                val cachedPoster = engine.seriesArtwork.getCachedPoster(item.id)
+                    ?: engine.seriesArtwork.getCachedPoster(item.query)
                 val basePoster = cachedPoster ?: posterBitmaps.getOrPut(item.id) {
                     ShowCatalog.createPlaceholderBitmap(item)
                 }
                 cardView.setPoster(basePoster)
 
-                val cachedInfo = engine.seriesArtwork.getCachedInfo(item.query)
-                if (cachedInfo != null) {
-                    titleView.text = cachedInfo.showName
-                    metaView.text = listOfNotNull(cachedInfo.year, cachedInfo.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
+                if (directUrl == null) {
+                    val cachedInfo = engine.seriesArtwork.getCachedInfo(item.query)
+                    if (cachedInfo != null) {
+                        titleView.text = cachedInfo.showName
+                        metaView.text = listOfNotNull(cachedInfo.year, cachedInfo.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
+                    }
                 }
 
                 uiScope.launch {
+                    if (directUrl != null) {
+                        val directBmp = engine.seriesArtwork.fetchDirectPoster(item.id, directUrl)
+                        if (directBmp != null && !isDestroyed && cardView.tag == item.id) {
+                            cardView.setPoster(directBmp)
+                            if (item.rank == 1 && activeBackdropQuery == null) {
+                                loadSeriesBackdrop(item)
+                            }
+                            return@launch
+                        }
+                    }
+
                     val info = engine.seriesArtwork.fetchInfo(item.query) ?: return@launch
                     if (isDestroyed || cardView.tag != item.id) return@launch
-                    titleView.text = info.showName
-                    val metaText = listOfNotNull(info.year, info.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
-                    if (metaText.isNotBlank()) metaView.text = metaText
+                    if (item.recTitle == null) {
+                        titleView.text = info.showName
+                        val metaText = listOfNotNull(info.year, info.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        if (metaText.isNotBlank()) metaView.text = metaText
+                    }
 
                     val posterUrl = info.posterUrl
                     if (posterUrl != null) {
@@ -1636,6 +1687,7 @@ class MainActivity : Activity() {
             items = ShowCatalog.items,
             showSeeAllCard = true,
             totalCatalogCount = ShowCatalog.allItems.size,
+            isLightProvider = { engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT },
             bindCard = showCardBinder,
             onFocused = { item, _ ->
                 loadSeriesBackdrop(item)
@@ -1653,7 +1705,15 @@ class MainActivity : Activity() {
                 }
                 true
             },
-            onClick = { item -> launchShow(item) },
+            onClick = { item ->
+                val recTitle = item.recTitle
+                if (recTitle != null) {
+                    ratingDialog?.dismiss()
+                    ratingDialog = RatingDialog(this, recTitle, askedAfterWatching = false).also { it.show() }
+                } else {
+                    launchShow(item)
+                }
+            },
             onSeeAllClick = {
                 returningFromExternalApp = true
                 @Suppress("DEPRECATION")
@@ -1670,6 +1730,7 @@ class MainActivity : Activity() {
             items = ShowCatalog.allItems,
             showSeeAllCard = false,
             totalCatalogCount = ShowCatalog.allItems.size,
+            isLightProvider = { engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT },
             bindCard = showCardBinder,
             onFocused = { item, _ -> loadSeriesBackdrop(item) },
             onClick = { item ->
@@ -1798,7 +1859,72 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshRecommendedShowsRow() {
+        if (!::showsAdapter.isInitialized) return
+        uiScope.launch {
+            val feed = withContext(Dispatchers.IO) {
+                try {
+                    recommendations.feed()
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: return@launch
+            if (isDestroyed) return@launch
+            val source = feed.matches.take(5)
+            if (source.isEmpty()) return@launch
+            val palettes = ShowCatalog.items
+            val mapped = source.mapIndexed { idx, rec ->
+                val t = rec.title
+                val pal = palettes[idx % palettes.size]
+                val meta = listOfNotNull(
+                    t.year?.toString(),
+                    t.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                ShowCardItem(
+                    id = "rec_${t.id}",
+                    rank = idx + 1,
+                    title = t.name,
+                    query = t.name,
+                    meta = meta,
+                    targetAppHints = emptyList(),
+                    colorTop = pal.colorTop,
+                    colorBottom = pal.colorBottom,
+                    accent = pal.accent,
+                    posterUrl = t.poster,
+                    backdropUrl = t.id.takeIf { it.startsWith("tt") }?.let {
+                        "https://images.metahub.space/background/medium/$it/img"
+                    },
+                    recTitle = t
+                )
+            }
+            val totalCount = maxOf(feed.matches.size, mapped.size)
+            showsAdapter.submitItems(mapped, totalCount)
+        }
+    }
+
+    private fun applyHdmiBackdropBlur(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            homeBackdropLayer.setRenderEffect(
+                if (enabled && !isCleanMatte()) {
+                    RenderEffect.createBlurEffect(12f, 12f, Shader.TileMode.CLAMP)
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
     private fun selectTab(selected: HomeTab) {
+        if (selected == HomeTab.HDMI) {
+            engine.launcher.refresh()
+            val detectedHdmi = engine.launcher.state.value.hdmiSources.firstOrNull {
+                it.isConnected && it.fallbackPackage == null
+            }
+            if (detectedHdmi != null && engine.launcher.launchHdmi(detectedHdmi)) {
+                returningFromExternalApp = true
+                return
+            }
+        }
         val prevIdx = HomeTab.entries.indexOf(currentTab)
         val nextIdx = HomeTab.entries.indexOf(selected)
         val dir = if (nextIdx >= prevIdx) 1 else -1
@@ -1813,12 +1939,15 @@ class MainActivity : Activity() {
                 pane?.visibility = View.GONE
             }
         }
+        applyHdmiBackdropBlur(selected == HomeTab.HDMI)
         if (selected == HomeTab.SETTINGS) {
             renderSettingsCategory()
             glassSettingsSidebar.invalidate()
             glassSettingsDetail.invalidate()
         } else if (selected == HomeTab.APPS) {
             renderAppsFilterBar(latestAllApps)
+        } else if (selected == HomeTab.HDMI) {
+            rebuildHdmiPane(engine.launcher.state.value)
         }
         updateNetworkAutoScan()
         if (selected == HomeTab.HOME &&
@@ -1836,11 +1965,9 @@ class MainActivity : Activity() {
     private fun selectSettingsCategory(selected: SettingsCategory) {
         currentSettingsCat = selected
         refreshSettingsCatVisuals()
-        if (selected == SettingsCategory.WIFI) {
+        if (selected == SettingsCategory.CONNECTIONS) {
             requestNetworkBtPermissionsIfNeeded()
             engine.networkBt.refreshWifiResults()
-        } else if (selected == SettingsCategory.BLUETOOTH) {
-            requestNetworkBtPermissionsIfNeeded()
             engine.networkBt.refreshBluetooth()
         }
         renderSettingsCategory()
@@ -1850,21 +1977,14 @@ class MainActivity : Activity() {
     private fun updateNetworkAutoScan() {
         networkAutoScanJob?.cancel()
         networkAutoScanJob = null
-        if (currentTab == HomeTab.SETTINGS && currentSettingsCat == SettingsCategory.WIFI) {
+        if (isSettingsShowing(SettingsCategory.CONNECTIONS)) {
             requestNetworkBtPermissionsIfNeeded()
             engine.networkBt.autoScanWifiIfDue()
-            networkAutoScanJob = uiScope.launch {
-                while (isActive && isSettingsShowing(SettingsCategory.WIFI)) {
-                    delay(18_000L)
-                    engine.networkBt.autoScanWifiIfDue()
-                }
-            }
-        } else if (currentTab == HomeTab.SETTINGS && currentSettingsCat == SettingsCategory.BLUETOOTH) {
-            requestNetworkBtPermissionsIfNeeded()
             engine.networkBt.autoScanBtIfDue()
             networkAutoScanJob = uiScope.launch {
-                while (isActive && isSettingsShowing(SettingsCategory.BLUETOOTH)) {
+                while (isActive && isSettingsShowing(SettingsCategory.CONNECTIONS)) {
                     delay(18_000L)
+                    engine.networkBt.autoScanWifiIfDue()
                     engine.networkBt.autoScanBtIfDue()
                 }
             }
@@ -1882,61 +2002,442 @@ class MainActivity : Activity() {
         settingsRowsContainer.removeAllViews()
 
         when (currentSettingsCat) {
-            SettingsCategory.DISPLAY_LOCK -> {
-                val lang = engine.displayPrefs.value.language
-                txtSettingsTitle.text = strings.displayTitle
-                txtSettingsSubtitle.text = strings.displaySubtitle
-                val style = engine.clockStyle.value
-                val dimPct = (engine.nightDimAlpha.value * 100f).roundToInt()
-                val sleepState = engine.sleepTimer.state.value
-                val depthOn = engine.lockScreen.getConfig().depthEffectEnabled
+            SettingsCategory.CONNECTIONS -> renderConnectionsSettings()
+            SettingsCategory.DISPLAY -> renderDisplaySettings()
+            SettingsCategory.APP_SETTINGS -> renderAppSettings()
+            SettingsCategory.AUDIO -> renderAudioSettings()
+        }
+        glassSettingsDetail.invalidate()
+    }
 
+    private fun addSettingsSectionLabel(label: String) {
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        settingsRowsContainer.addView(TextView(this).apply {
+            text = label.uppercase(Locale.getDefault())
+            setTextColor(if (isLight) Color.rgb(13, 148, 136) else Color.rgb(142, 225, 198))
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTypeface(null, Typeface.BOLD)
+            setPadding((4 * d).toInt(), (14 * d).toInt(), 0, (6 * d).toInt())
+        })
+    }
+
+    private fun renderConnectionsSettings() {
+        txtSettingsTitle.text = strings.catConnections
+        txtSettingsSubtitle.text = strings.connectionsSub
+
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.appRemote,
+                strings.remoteWaiting,
+                if (webRemoteServer.isRunning) strings.on else strings.off
+            ) {
+                showWebRemoteOverlay()
+            }
+        )
+
+        addSettingsSectionLabel(strings.wifiTitle)
+        settingsRowsContainer.addView(
+            createSettingRow(strings.wifiScan, engine.networkBt.wifiSummary.value, strings.scan) {
+                requestNetworkBtPermissionsIfNeeded()
+                showToast(engine.networkBt.scanWifi())
+                renderSettingsCategory()
+            }
+        )
+        val items = engine.networkBt.wifiNetworks.value
+        if (items.isEmpty()) {
+            settingsRowsContainer.addView(
+                createSettingRow(strings.wifiNone, strings.wifiAutoScanning, strings.empty) {}
+            )
+        } else {
+            for (item in items) {
+                val badge = when {
+                    item.connected -> strings.connected
+                    item.secured -> "${item.levelPercent}% · Locked"
+                    else -> "${item.levelPercent}%"
+                }
                 settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.settingLanguage,
-                        strings.settingLanguageSub,
-                        lang.label
-                    ) {
-                        engine.updateDisplayPrefs { p ->
-                            val next = if (p.language == AppLanguage.ENGLISH) AppLanguage.FRENCH else AppLanguage.ENGLISH
-                            p.copy(language = next)
+                    createSettingRow(item.ssid, if (item.secured) "WPA/Secured network" else "Open network", badge) {
+                        if (item.secured && !item.connected) {
+                            selectedWifiSsid = item.ssid
+                            txtSelectedSsid.text = item.ssid
+                            wifiConnectBar.visibility = View.VISIBLE
+                            etWifiPassword.requestFocus()
+                        } else {
+                            showToast(engine.networkBt.connectWifi(item.ssid, ""))
                         }
                     }
                 )
+            }
+        }
+
+        addSettingsSectionLabel(strings.btTitle)
+        val prox = engine.proximity.state.value
+        val trustedAddr = prox.trustedAddress
+        settingsRowsContainer.addView(
+            createSettingRow(strings.btToggle, engine.networkBt.btStatus.value, strings.toggle) {
+                showToast(engine.networkBt.toggleBluetooth())
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(strings.btScan, "Discover remotes, speakers & phones", strings.scan) {
+                requestNetworkBtPermissionsIfNeeded()
+                showToast(engine.networkBt.startBtScan())
+                renderSettingsCategory()
+            }
+        )
+        val devices = engine.networkBt.btDevices.value
+        if (devices.isEmpty()) {
+            settingsRowsContainer.addView(
+                createSettingRow(strings.btNone, strings.btAutoScanning, strings.empty) {}
+            )
+        } else {
+            for (device in devices) {
+                val isTrusted = device.address.equals(trustedAddr, ignoreCase = true)
                 settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.settingTheme,
-                        strings.settingThemeSub,
-                        AppStrings.themeLabel(engine.displayPrefs.value.themeMode, lang)
-                    ) {
-                        engine.updateDisplayPrefs { p ->
-                            val next = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
-                            p.copy(themeMode = next)
-                        }
+                    createSettingRow(device.name, "${device.typeLabel} · ${device.address} (tap to pair)", if (isTrusted && prox.enabled) strings.trusted else strings.pair) {
+                        showToast(engine.networkBt.pairDevice(device.address))
                     }
                 )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.settingInterfaceStyle,
-                        strings.settingInterfaceStyleSub,
-                        AppStrings.interfaceStyleLabel(engine.displayPrefs.value.interfaceStyle, lang)
-                    ) {
-                        engine.updateDisplayPrefs { p ->
-                            val next = if (p.interfaceStyle == InterfaceStyle.LIQUID_GLASS) {
-                                InterfaceStyle.CLEAN_MATTE
+                // Only show Trusted Phone assignment when Phone Proximity Auto-Unlock is enabled.
+                if (prox.enabled) {
+                    settingsRowsContainer.addView(
+                        createSettingRow("  Use ${device.name} for Proximity Unlock", "Auto-unlock projector when this phone is close", if (isTrusted) strings.clear else strings.trust) {
+                            if (isTrusted) {
+                                engine.proximity.setTrustedDevice(null, null)
+                                showToast("Cleared trusted phone")
                             } else {
-                                InterfaceStyle.LIQUID_GLASS
+                                engine.proximity.setTrustedDevice(device.address, device.name)
+                                showToast("Trusted ${device.name} for proximity unlock")
                             }
-                            p.copy(interfaceStyle = next)
+                            renderSettingsCategory()
                         }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun renderDisplaySettings() {
+        val lang = engine.displayPrefs.value.language
+        txtSettingsTitle.text = strings.catDisplay
+        txtSettingsSubtitle.text = strings.displayCleanSub
+        val style = engine.clockStyle.value
+        val sleepState = engine.sleepTimer.state.value
+        val depthOn = engine.lockScreen.getConfig().depthEffectEnabled
+
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingTheme,
+                strings.settingThemeSub,
+                AppStrings.themeLabel(engine.displayPrefs.value.themeMode, lang)
+            ) {
+                engine.updateDisplayPrefs { p ->
+                    val next = if (p.themeMode == AppThemeMode.DARK) AppThemeMode.LIGHT else AppThemeMode.DARK
+                    p.copy(themeMode = next)
+                }
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingInterfaceStyle,
+                strings.settingInterfaceStyleSub,
+                AppStrings.interfaceStyleLabel(engine.displayPrefs.value.interfaceStyle, lang)
+            ) {
+                engine.updateDisplayPrefs { p ->
+                    val next = if (p.interfaceStyle == InterfaceStyle.LIQUID_GLASS) {
+                        InterfaceStyle.CLEAN_MATTE
+                    } else {
+                        InterfaceStyle.LIQUID_GLASS
                     }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "App Icon Style",
-                        "Original banners/icons or one-time Pure Black & White (no grey)",
-                        engine.displayPrefs.value.iconStyle.label
-                    ) {
+                    p.copy(interfaceStyle = next)
+                }
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                "Series Background Effect",
+                "3D Detached inpaints background · Liquid Ripple keeps image intact",
+                engine.displayPrefs.value.seriesBackdropMode.label
+            ) {
+                engine.updateDisplayPrefs { p ->
+                    val modes = SeriesBackdropMode.entries
+                    p.copy(seriesBackdropMode = modes[(modes.indexOf(p.seriesBackdropMode) + 1) % modes.size])
+                }
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow("Lock Screen Editor", "Wallpaper, clock layout, font, anchor & depth cut", "Customize") {
+                openLockEditorFromSettings()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow("Lock Screen Media Player", "Apple-style horizontal player when media is playing", if (style.showMediaPlayer) "On" else "Off") {
+                engine.updateClockStyle { it.copy(showMediaPlayer = !it.showMediaPlayer) }
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow("Lock Depth Effect", "Place clock behind foreground cutout", if (depthOn) "On" else "Off") {
+                engine.lockScreen.setDepthEffectEnabled(!depthOn)
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingWeather,
+                strings.settingWeatherSub,
+                if (engine.displayPrefs.value.showWeatherPill) strings.on else strings.off
+            ) {
+                engine.updateDisplayPrefs { p -> p.copy(showWeatherPill = !p.showWeatherPill) }
+                if (engine.displayPrefs.value.showWeatherPill) {
+                    refreshWeatherIfEnabled(force = true)
+                }
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingScreensaver,
+                strings.settingScreensaverSub,
+                AppStrings.screensaverLabel(engine.displayPrefs.value.screensaverMode, lang)
+            ) {
+                engine.updateDisplayPrefs { p ->
+                    val modes = ScreensaverMode.entries
+                    p.copy(screensaverMode = modes[(modes.indexOf(p.screensaverMode) + 1) % modes.size])
+                }
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingScreensaverPreview,
+                strings.settingScreensaverPreviewSub,
+                strings.preview
+            ) {
+                startScreensaverPreview()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow("Sleep Timer", "Auto-lock projector when countdown finishes", if (sleepState.isActive) sleepState.formattedRemaining else "Off") {
+                val next = engine.sleepTimer.cyclePreset()
+                showToast(if (next == 0) "Sleep Timer: Off" else "Sleep Timer: ${next}m")
+                renderSettingsCategory()
+            }
+        )
+
+        addSettingsSectionLabel(strings.catPictureColor)
+        appendPictureSettingsRows()
+
+        settingsRowsContainer.addView(
+            createSettingRow("Hardware Keystone & Display", "Open projector firmware display settings", "System") {
+                openSettingsOrToast(SettingsTarget.DISPLAY_KEYSTONE, "Hardware keystone settings")
+            }
+        )
+    }
+
+    private fun renderAppSettings() {
+        val lang = engine.displayPrefs.value.language
+        txtSettingsTitle.text = strings.catAppSettings
+        txtSettingsSubtitle.text = strings.appSettingsSub
+
+        val cfg = engine.lockScreen.getConfig()
+        val prox = engine.proximity.state.value
+
+        addSettingsSectionLabel("Security")
+        settingsRowsContainer.addView(
+            createSettingRow("Unlock Method", "Tap to cycle: None → PIN Code → Pattern Dots", cfg.unlockMode.label) {
+                val modes = UnlockMode.entries
+                val next = modes[(modes.indexOf(cfg.unlockMode) + 1) % modes.size]
+                when {
+                    next == UnlockMode.PIN && !engine.lockScreen.hasCustomPin() -> showSetPinDialog(activateAfter = true)
+                    next == UnlockMode.DOTS && !engine.lockScreen.hasCustomPattern() -> showSetPatternDialog(activateAfter = true)
+                    else -> {
+                        engine.lockScreen.setUnlockMode(next)
+                        showToast("Unlock mode: ${next.label}")
+                        renderSettingsCategory()
+                    }
+                }
+            }
+        )
+        if (cfg.unlockMode == UnlockMode.PIN) {
+            settingsRowsContainer.addView(
+                createSettingRow(
+                    "Set / Change PIN",
+                    if (engine.lockScreen.hasCustomPin()) "Custom PIN configured" else "No PIN set",
+                    if (engine.lockScreen.hasCustomPin()) "Change" else "Set"
+                ) {
+                    showSetPinDialog(activateAfter = false)
+                }
+            )
+        }
+        if (cfg.unlockMode == UnlockMode.DOTS) {
+            settingsRowsContainer.addView(
+                createSettingRow(
+                    "Set / Change Pattern Dots",
+                    if (engine.lockScreen.hasCustomPattern()) "Custom 3×3 pattern configured" else "No pattern set",
+                    if (engine.lockScreen.hasCustomPattern()) "Change" else "Set"
+                ) {
+                    showSetPatternDialog(activateAfter = false)
+                }
+            )
+        }
+        settingsRowsContainer.addView(
+            createSettingRow("Phone Proximity Auto-Unlock", "Auto-open lock screen when trusted phone is nearby", if (prox.enabled) "On" else "Off") {
+                val enabled = engine.proximity.toggleEnabled()
+                showToast(if (enabled) "Proximity auto-unlock enabled" else "Proximity auto-unlock disabled")
+                renderSettingsCategory()
+            }
+        )
+        if (prox.enabled) {
+            settingsRowsContainer.addView(
+                createSettingRow("Trusted Phone", prox.trustedAddress ?: "Select a device inside Connections", prox.trustedName ?: "None") {
+                    selectSettingsCategory(SettingsCategory.CONNECTIONS)
+                }
+            )
+            settingsRowsContainer.addView(
+                createSettingRow("Proximity Distance", "RSSI threshold for auto-unlock trigger", engine.proximity.thresholdLabel(prox.thresholdDbm)) {
+                    engine.proximity.cycleThresholdDbm()
+                    renderSettingsCategory()
+                }
+            )
+            settingsRowsContainer.addView(
+                createSettingRow("Proximity Live Status", prox.statusText, if (prox.isNearby) "Nearby" else "Away") {
+                    renderSettingsCategory()
+                }
+            )
+        }
+
+        addSettingsSectionLabel("General")
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingLanguage,
+                strings.settingLanguageSub,
+                lang.label
+            ) {
+                engine.updateDisplayPrefs { p ->
+                    val next = if (p.language == AppLanguage.ENGLISH) AppLanguage.FRENCH else AppLanguage.ENGLISH
+                    p.copy(language = next)
+                }
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                "Default Launcher",
+                "Make PIC open automatically when pressing Home",
+                if (isDefaultLauncher()) "Active" else "Set Default"
+            ) {
+                requestDefaultLauncher()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.settingAppIcons,
+                strings.settingAppIconsSub,
+                engine.displayPrefs.value.iconStyle.label
+            ) {
+                showAppIconsDialog()
+            }
+        )
+
+        addSettingsSectionLabel(strings.catTaste)
+        appendTasteSettingsRows()
+
+        addSettingsSectionLabel(strings.catUpdates)
+        settingsRowsContainer.addView(
+            createSettingRow("Version", latestUpdateMessage, "v${BuildConfig.VERSION_NAME}") {}
+        )
+        settingsRowsContainer.addView(
+            createSettingRow("Check for Update", "Fetch latest published release from GitHub", "Check") {
+                runUpdateCheck()
+            }
+        )
+        for (rel in latestRollbacks) {
+            val sizeMb = String.format(Locale.ROOT, "%.2f MB", rel.apkSizeBytes / (1024f * 1024f))
+            settingsRowsContainer.addView(
+                createSettingRow("Rollback: ${rel.tagName}", "${rel.title} ($sizeMb)", "Rollback") {
+                    installRelease(rel, isRollback = true)
+                }
+            )
+        }
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.debugClearCache,
+                "${latestPreRender.cacheSizeKb} KB",
+                strings.clear
+            ) {
+                engine.clearPreRenderCache()
+                showToast("Pre-render cache cleared")
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow("Android System Settings", "Fallback to system settings app if needed", "Open") {
+                openSettingsOrToast(SettingsTarget.SYSTEM, "System Settings")
+            }
+        )
+    }
+
+    private fun renderAudioSettings() {
+        val vol = engine.launcher.state.value.status.volumePercent
+        txtSettingsTitle.text = strings.audioTitle
+        txtSettingsSubtitle.text = "${strings.audioVolSubPrefix}: $vol%"
+        audioVolumeBar.visibility = View.VISIBLE
+        audioVolumeBar.progress = vol
+
+        settingsRowsContainer.addView(
+            createSettingRow(strings.audioVolUp, strings.audioVolUpSub, "+") {
+                engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
+                engine.launcher.refreshStatusOnly()
+                val nextVol = engine.launcher.state.value.status.volumePercent
+                liquidDropHud.showVolume(nextVol, muted = false, labelOverride = strings.hudVolume)
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(strings.audioVolDown, strings.audioVolDownSub, "-") {
+                engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
+                engine.launcher.refreshStatusOnly()
+                val nextVol = engine.launcher.state.value.status.volumePercent
+                liquidDropHud.showVolume(nextVol, muted = nextVol == 0, labelOverride = if (nextVol == 0) strings.hudMuted else strings.hudVolume)
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(strings.audioMute, strings.audioMuteSub, if (vol == 0) strings.audioMuted else "$vol%") {
+                engine.launcher.systemController.toggleMute()
+                engine.launcher.refreshStatusOnly()
+                val nextVol = engine.launcher.state.value.status.volumePercent
+                liquidDropHud.showVolume(nextVol, muted = nextVol == 0, labelOverride = if (nextVol == 0) strings.hudMuted else strings.hudVolume)
+                renderSettingsCategory()
+            }
+        )
+        settingsRowsContainer.addView(
+            createSettingRow(
+                strings.audioSounds,
+                strings.audioSoundsSub,
+                if (engine.displayPrefs.value.uiSoundsEnabled) strings.on else strings.off
+            ) {
+                engine.updateDisplayPrefs { p -> p.copy(uiSoundsEnabled = !p.uiSoundsEnabled) }
+                if (engine.displayPrefs.value.uiSoundsEnabled) soundEngine.playUnlock()
+                renderSettingsCategory()
+            }
+        )
+    }
+
+    private fun showAppIconsDialog() {
+        val currentStyle = engine.displayPrefs.value.iconStyle
+        val items = arrayOf(
+            "Icon Style: ${currentStyle.label} (Switch)",
+            "Convert All Icons to Pure B&W",
+            "Edit Individual App Icons"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(strings.settingAppIcons)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
                         engine.updateDisplayPrefs { p ->
                             val styles = AppIconStyle.entries
                             p.copy(iconStyle = styles[(styles.indexOf(p.iconStyle) + 1) % styles.size])
@@ -1944,14 +2445,9 @@ class MainActivity : Activity() {
                         engine.launcher.evictVisualCache()
                         appsAdapter.notifyDataSetChanged()
                         mostUsedAdapter.notifyDataSetChanged()
+                        renderSettingsCategory()
                     }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Convert All Icons to Pure B&W",
-                        "Converts every installed app once to strict black & white and saves it",
-                        "Convert"
-                    ) {
+                    1 -> {
                         uiScope.launch {
                             val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
                             val style = engine.displayPrefs.value.iconStyle
@@ -1977,416 +2473,15 @@ class MainActivity : Activity() {
                             showToast("Saved $count pure B&W icons!")
                         }
                     }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Edit Individual App Icons",
-                        "Assign custom images, force pure B&W, invert, or reset any app",
-                        "Open"
-                    ) {
-                        showIconEditorOverlay()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Series Background Effect",
-                        "3D Detached inpaints background · Liquid Ripple keeps image intact",
-                        engine.displayPrefs.value.seriesBackdropMode.label
-                    ) {
-                        engine.updateDisplayPrefs { p ->
-                            val modes = SeriesBackdropMode.entries
-                            p.copy(seriesBackdropMode = modes[(modes.indexOf(p.seriesBackdropMode) + 1) % modes.size])
-                        }
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Pre-Render & Cache All",
-                        latestPreRender.statusLabel,
-                        if (latestPreRender.running) "${latestPreRender.completed}/${latestPreRender.total}" else "Run"
-                    ) {
-                        if (!latestPreRender.running) {
-                            uiScope.launch {
-                                showToast("Pre-rendering wallpapers & shows…")
-                                engine.preRenderEverything()
-                                showToast("Pre-render complete!")
-                            }
-                        }
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.debugFastMode,
-                        strings.debugFastModeSub,
-                        if (engine.preRenderCache.fastModeEnabled) strings.on else strings.off
-                    ) {
-                        engine.preRenderCache.setFastMode(!engine.preRenderCache.fastModeEnabled)
-                        applyDebugLimits(engine.debugLimits.value)
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.debugClearCache,
-                        "${latestPreRender.cacheSizeKb} KB",
-                        strings.clear
-                    ) {
-                        engine.clearPreRenderCache()
-                        showToast("Pre-render cache cleared")
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Default Launcher",
-                        "Make PIC open automatically when pressing Home",
-                        if (isDefaultLauncher()) "Active" else "Set Default"
-                    ) {
-                        requestDefaultLauncher()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Lock Screen Now", "Return to real-time depth lock screen", "Open") {
-                        engine.lockManually()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Lock Screen Editor", "Wallpaper, clock layout, font, anchor & depth cut", "Customize") {
-                        engine.lockManually()
-                        showLockEditor()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Lock Screen Media Player", "Compact Liquid Glass prev/play/next card on lock screen", if (style.showMediaPlayer) "On" else "Off") {
-                        engine.updateClockStyle { it.copy(showMediaPlayer = !it.showMediaPlayer) }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Lock Depth Effect", "Place clock behind real-time foreground cutout", if (depthOn) "On" else "Off") {
-                        engine.lockScreen.setDepthEffectEnabled(!depthOn)
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.settingWeather,
-                        strings.settingWeatherSub,
-                        if (engine.displayPrefs.value.showWeatherPill) strings.on else strings.off
-                    ) {
-                        engine.updateDisplayPrefs { p -> p.copy(showWeatherPill = !p.showWeatherPill) }
-                        if (engine.displayPrefs.value.showWeatherPill) {
-                            refreshWeatherIfEnabled(force = true)
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.settingScreensaver,
-                        strings.settingScreensaverSub,
-                        AppStrings.screensaverLabel(engine.displayPrefs.value.screensaverMode, engine.displayPrefs.value.language)
-                    ) {
-                        engine.updateDisplayPrefs { p ->
-                            val modes = ScreensaverMode.entries
-                            p.copy(screensaverMode = modes[(modes.indexOf(p.screensaverMode) + 1) % modes.size])
-                        }
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.settingScreensaverPreview,
-                        strings.settingScreensaverPreviewSub,
-                        strings.preview
-                    ) {
-                        startScreensaverPreview()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.appGallery,
-                        strings.galleryTitle,
-                        strings.open
-                    ) {
-                        showGalleryOverlay()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.appStorage,
-                        strings.storageTitle,
-                        strings.open
-                    ) {
-                        showStorageOverlay()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.appRemote,
-                        strings.remoteWaiting,
-                        if (webRemoteServer.isRunning) strings.on else strings.off
-                    ) {
-                        showWebRemoteOverlay()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.settingNightDim, strings.settingNightDimSub, if (dimPct == 0) strings.off else "$dimPct%") {
-                        val nextDim = engine.cycleNightDim()
-                        liquidDropHud.showBrightness(
-                            ((1f - nextDim) * 100f).roundToInt(),
-                            if (nextDim <= 0.01f) strings.hudBrightness else strings.hudNightDim
-                        )
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Sleep Timer", "Auto-dim and lock projector when countdown finishes", if (sleepState.isActive) sleepState.formattedRemaining else "Off") {
-                        val next = engine.sleepTimer.cyclePreset()
-                        showToast(if (next == 0) "Sleep Timer: Off" else "Sleep Timer: ${next}m")
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Hardware Keystone & Display", "Open projector firmware display settings", "System") {
-                        openSettingsOrToast(SettingsTarget.DISPLAY_KEYSTONE, "Hardware keystone settings")
-                    }
-                )
-            }
-
-            SettingsCategory.PICTURE_COLOR -> renderPictureSettings()
-
-            SettingsCategory.TASTE -> renderTasteSettings()
-
-            SettingsCategory.SECURITY_PROXIMITY -> {
-                txtSettingsTitle.text = "Security & Proximity"
-                txtSettingsSubtitle.text = "Choose PIN, Pattern Dots, or None — plus Bluetooth phone auto-unlock"
-                val cfg = engine.lockScreen.getConfig()
-                val prox = engine.proximity.state.value
-
-                settingsRowsContainer.addView(
-                    createSettingRow("Unlock Method", "Tap to cycle: PIN Code → Pattern Dots → None", cfg.unlockMode.label) {
-                        val modes = UnlockMode.entries
-                        val next = modes[(modes.indexOf(cfg.unlockMode) + 1) % modes.size]
-                        when {
-                            next == UnlockMode.PIN && !engine.lockScreen.hasCustomPin() -> showSetPinDialog(activateAfter = true)
-                            next == UnlockMode.DOTS && !engine.lockScreen.hasCustomPattern() -> showSetPatternDialog(activateAfter = true)
-                            else -> {
-                                engine.lockScreen.setUnlockMode(next)
-                                showToast("Unlock mode: ${next.label}")
-                                renderSettingsCategory()
-                            }
-                        }
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Set / Change PIN",
-                        if (engine.lockScreen.hasCustomPin()) "Custom PIN configured" else "No PIN set",
-                        if (engine.lockScreen.hasCustomPin()) "Change" else "Set"
-                    ) {
-                        showSetPinDialog(activateAfter = false)
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        "Set / Change Pattern Dots",
-                        if (engine.lockScreen.hasCustomPattern()) "Custom 3×3 pattern configured" else "No pattern set",
-                        if (engine.lockScreen.hasCustomPattern()) "Change" else "Set"
-                    ) {
-                        showSetPatternDialog(activateAfter = false)
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Phone Proximity Auto-Unlock", "Auto-open lock screen when trusted phone is nearby (PIN fallback)", if (prox.enabled) "On" else "Off") {
-                        val enabled = engine.proximity.toggleEnabled()
-                        showToast(if (enabled) "Proximity auto-unlock enabled" else "Proximity auto-unlock disabled")
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Trusted Phone", prox.trustedAddress ?: "Select a device inside Bluetooth settings", prox.trustedName ?: "None") {
-                        selectSettingsCategory(SettingsCategory.BLUETOOTH)
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Proximity Distance", "RSSI threshold for auto-unlock trigger", engine.proximity.thresholdLabel(prox.thresholdDbm)) {
-                        engine.proximity.cycleThresholdDbm()
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Proximity Live Status", prox.statusText, if (prox.isNearby) "Nearby" else "Away") {
-                        renderSettingsCategory()
-                    }
-                )
-            }
-
-            SettingsCategory.WIFI -> {
-                txtSettingsTitle.text = strings.wifiTitle
-                txtSettingsSubtitle.text = engine.networkBt.wifiSummary.value
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.wifiScan, strings.wifiScanSub, strings.scan) {
-                        requestNetworkBtPermissionsIfNeeded()
-                        showToast(engine.networkBt.scanWifi())
-                        renderSettingsCategory()
-                    }
-                )
-                val items = engine.networkBt.wifiNetworks.value
-                if (items.isEmpty()) {
-                    settingsRowsContainer.addView(
-                        createSettingRow(strings.wifiNone, strings.wifiAutoScanning, strings.empty) {}
-                    )
-                } else {
-                    for (item in items) {
-                        val badge = when {
-                            item.connected -> strings.connected
-                            item.secured -> "${item.levelPercent}% · Locked"
-                            else -> "${item.levelPercent}%"
-                        }
-                        settingsRowsContainer.addView(
-                            createSettingRow(item.ssid, if (item.secured) "WPA/Secured network" else "Open network", badge) {
-                                if (item.secured && !item.connected) {
-                                    selectedWifiSsid = item.ssid
-                                    txtSelectedSsid.text = item.ssid
-                                    wifiConnectBar.visibility = View.VISIBLE
-                                    etWifiPassword.requestFocus()
-                                } else {
-                                    showToast(engine.networkBt.connectWifi(item.ssid, ""))
-                                }
-                            }
-                        )
-                    }
+                    2 -> showIconEditorOverlay()
                 }
             }
-
-            SettingsCategory.BLUETOOTH -> {
-                txtSettingsTitle.text = strings.btTitle
-                txtSettingsSubtitle.text = engine.networkBt.btStatus.value
-                val trustedAddr = engine.proximity.state.value.trustedAddress
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.btToggle, "Turn Bluetooth radio on or off", strings.toggle) {
-                        showToast(engine.networkBt.toggleBluetooth())
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.btScan, "Discover remotes, speakers & phones for proximity unlock", strings.scan) {
-                        requestNetworkBtPermissionsIfNeeded()
-                        showToast(engine.networkBt.startBtScan())
-                        renderSettingsCategory()
-                    }
-                )
-                val devices = engine.networkBt.btDevices.value
-                if (devices.isEmpty()) {
-                    settingsRowsContainer.addView(
-                        createSettingRow(strings.btNone, strings.btAutoScanning, strings.empty) {}
-                    )
-                } else {
-                    for (device in devices) {
-                        val isTrusted = device.address.equals(trustedAddr, ignoreCase = true)
-                        settingsRowsContainer.addView(
-                            createSettingRow(device.name, "${device.typeLabel} · ${device.address} (tap to pair)", if (isTrusted) strings.trusted else strings.pair) {
-                                showToast(engine.networkBt.pairDevice(device.address))
-                            }
-                        )
-                        settingsRowsContainer.addView(
-                            createSettingRow("  Use ${device.name} for Proximity Unlock", "Auto-unlock projector when this phone is close", if (isTrusted) strings.clear else strings.trust) {
-                                if (isTrusted) {
-                                    engine.proximity.setTrustedDevice(null, null)
-                                    showToast("Cleared trusted phone")
-                                } else {
-                                    engine.proximity.setTrustedDevice(device.address, device.name)
-                                    engine.proximity.setEnabled(true)
-                                    showToast("Trusted ${device.name} for proximity unlock")
-                                }
-                                renderSettingsCategory()
-                            }
-                        )
-                    }
-                }
-            }
-
-            SettingsCategory.AUDIO -> {
-                val vol = engine.launcher.state.value.status.volumePercent
-                txtSettingsTitle.text = strings.audioTitle
-                txtSettingsSubtitle.text = "${strings.audioVolSubPrefix}: $vol%"
-                audioVolumeBar.visibility = View.VISIBLE
-                audioVolumeBar.progress = vol
-
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.audioVolUp, strings.audioVolUpSub, "+") {
-                        engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_RAISE)
-                        engine.launcher.refreshStatusOnly()
-                        val nextVol = engine.launcher.state.value.status.volumePercent
-                        liquidDropHud.showVolume(nextVol, muted = false, labelOverride = strings.hudVolume)
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.audioVolDown, strings.audioVolDownSub, "-") {
-                        engine.launcher.systemController.adjustVolume(AudioManager.ADJUST_LOWER)
-                        engine.launcher.refreshStatusOnly()
-                        val nextVol = engine.launcher.state.value.status.volumePercent
-                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0, labelOverride = if (nextVol == 0) strings.hudMuted else strings.hudVolume)
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(strings.audioMute, strings.audioMuteSub, if (vol == 0) strings.audioMuted else "$vol%") {
-                        engine.launcher.systemController.toggleMute()
-                        engine.launcher.refreshStatusOnly()
-                        val nextVol = engine.launcher.state.value.status.volumePercent
-                        liquidDropHud.showVolume(nextVol, muted = nextVol == 0, labelOverride = if (nextVol == 0) strings.hudMuted else strings.hudVolume)
-                        renderSettingsCategory()
-                    }
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow(
-                        strings.audioSounds,
-                        strings.audioSoundsSub,
-                        if (engine.displayPrefs.value.uiSoundsEnabled) strings.on else strings.off
-                    ) {
-                        engine.updateDisplayPrefs { p -> p.copy(uiSoundsEnabled = !p.uiSoundsEnabled) }
-                        if (engine.displayPrefs.value.uiSoundsEnabled) soundEngine.playUnlock()
-                        renderSettingsCategory()
-                    }
-                )
-            }
-
-            SettingsCategory.UPDATES -> {
-                txtSettingsTitle.text = "Updates & About"
-                txtSettingsSubtitle.text = "voutebison2-ux/Projector-Ui · Keeps current + last 2 rollback versions"
-
-                settingsRowsContainer.addView(
-                    createSettingRow("Version", latestUpdateMessage, "v${BuildConfig.VERSION_NAME}") {}
-                )
-                settingsRowsContainer.addView(
-                    createSettingRow("Check for Update", "Fetch latest published release from GitHub", "Check") {
-                        runUpdateCheck()
-                    }
-                )
-                for (rel in latestRollbacks) {
-                    val sizeMb = String.format(Locale.ROOT, "%.2f MB", rel.apkSizeBytes / (1024f * 1024f))
-                    settingsRowsContainer.addView(
-                        createSettingRow("Rollback: ${rel.tagName}", "${rel.title} ($sizeMb)", "Rollback") {
-                            installRelease(rel, isRollback = true)
-                        }
-                    )
-                }
-                settingsRowsContainer.addView(
-                    createSettingRow("Android System Settings", "Fallback to system settings app if needed", "Open") {
-                        openSettingsOrToast(SettingsTarget.SYSTEM, "System Settings")
-                    }
-                )
-            }
-        }
-        glassSettingsDetail.invalidate()
+            .setNegativeButton(strings.close, null)
+            .show()
     }
 
-    private fun renderPictureSettings() {
+    private fun appendPictureSettingsRows() {
         val status = color.status.value
-        txtSettingsTitle.text = "Picture & Color"
-        txtSettingsSubtitle.text = "Calibrate your projector for its wall and room"
 
         fun row(title: String, subtitle: String, badge: String, onClick: () -> Unit) {
             settingsRowsContainer.addView(createSettingRow(title, subtitle, badge, onClick))
@@ -2431,9 +2526,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderTasteSettings() {
-        txtSettingsTitle.text = "Taste & Watching"
-        txtSettingsSubtitle.text = "Connect your apps so recommendations learn from what you watch"
+    private fun appendTasteSettingsRows() {
         val log = recommendations.log.value
 
         fun row(title: String, subtitle: String, badge: String, onClick: () -> Unit) {
@@ -2619,12 +2712,6 @@ class MainActivity : Activity() {
             false
         }
 
-        findViewById<View>(R.id.btnLockPickImage).setOnClickListener {
-            FluidViewPhysics.kickEnergy(it)
-            showLockEditor()
-        }
-
-        // Lock screen media controls
         findViewById<View>(R.id.btnMediaPrev).setOnClickListener {
             FluidViewPhysics.kickEnergy(it)
             engine.lockMedia.previous()
@@ -2803,6 +2890,17 @@ class MainActivity : Activity() {
         glassEditorDock.invalidate()
     }
 
+    private fun openLockEditorFromSettings() {
+        editorOpenedFromSettings = true
+        engine.loadActiveWallpaper(forceReload = false)
+        lockClockOverlay.alpha = 1f
+        lockClockOverlay.visibility = View.VISIBLE
+        val activeOpt = engine.wallpapers.getActiveOption()
+        animatedLockWallpaper.setActive(activeOpt.mediaType != WallpaperMediaType.STATIC_IMAGE)
+        updateAnimatedForegroundState()
+        showLockEditor()
+    }
+
     private fun showLockEditor() {
         refreshWallpaperList()
         wallpaperOverlay.alpha = 0f
@@ -2824,7 +2922,15 @@ class MainActivity : Activity() {
             .setDuration(200)
             .withEndAction {
                 wallpaperOverlay.visibility = View.GONE
-                if (engine.lockScreen.state.value.stage == LockStage.CLOCK) {
+                if (editorOpenedFromSettings) {
+                    editorOpenedFromSettings = false
+                    lockClockOverlay.visibility = View.GONE
+                    animatedLockWallpaper.setActive(false)
+                    animatedLockForeground.running = false
+                    animatedDepthJob?.cancel()
+                    homeContainer.visibility = View.VISIBLE
+                    (settingsRowsContainer.getChildAt(0) ?: setCats[currentSettingsCat])?.requestFocus()
+                } else if (engine.lockScreen.state.value.stage == LockStage.CLOCK) {
                     lockClockOverlay.requestFocus()
                 }
             }
@@ -2841,26 +2947,37 @@ class MainActivity : Activity() {
     }
 
     private fun loadSeriesBackdrop(item: ShowCardItem) {
-        activeBackdropQuery = item.query
+        val cacheKey = item.id
+        activeBackdropQuery = cacheKey
         activeSeriesItem = item
         homeBaseParallaxX = ((item.rank - 3) / 2.5f).coerceIn(-0.8f, 0.8f)
         applyHomeBackdropParallax(0f, 0f)
+        txtHeroSeriesInfo.text = listOfNotNull(item.title, item.meta.takeIf { it.isNotBlank() }).joinToString("  ·  ")
 
         uiScope.launch {
-            val info = engine.seriesArtwork.fetchInfo(item.query) ?: return@launch
-            if (isDestroyed || activeBackdropQuery != item.query) return@launch
-
-            val parts = listOfNotNull(
-                info.showName,
-                info.year,
-                info.genres.takeIf { it.isNotBlank() },
-                info.rating?.let { "★ $it" }
-            )
-            txtHeroSeriesInfo.text = parts.joinToString("  ·  ")
-
-            val bgUrl = info.backdropUrl ?: info.posterUrl ?: return@launch
-            val backdrop = engine.seriesArtwork.fetchBackdrop(item.query, bgUrl) ?: return@launch
-            if (isDestroyed || activeBackdropQuery != item.query) return@launch
+            val directBgUrl = item.backdropUrl
+            var backdrop: Bitmap? = if (directBgUrl != null) {
+                engine.seriesArtwork.fetchDirectBackdrop(cacheKey, directBgUrl)
+            } else {
+                null
+            }
+            if (backdrop == null) {
+                val info = engine.seriesArtwork.fetchInfo(item.query)
+                if (info != null && !isDestroyed && activeBackdropQuery == cacheKey) {
+                    val parts = listOfNotNull(
+                        info.showName,
+                        info.year,
+                        info.genres.takeIf { it.isNotBlank() },
+                        info.rating?.let { "★ $it" }
+                    )
+                    txtHeroSeriesInfo.text = parts.joinToString("  ·  ")
+                    val bgUrl = info.backdropUrl ?: info.posterUrl
+                    if (bgUrl != null) {
+                        backdrop = engine.seriesArtwork.fetchBackdrop(item.query, bgUrl)
+                    }
+                }
+            }
+            if (backdrop == null || isDestroyed || activeBackdropQuery != cacheKey) return@launch
 
             val mode = engine.displayPrefs.value.seriesBackdropMode
             depthHomeBackdrop.rippleEnabled = mode == SeriesBackdropMode.WATER_RIPPLE
@@ -2871,7 +2988,7 @@ class MainActivity : Activity() {
                 depthHomeBackdrop.setLayers(backdrop, null)
                 depthHomeBackdrop.animate().alpha(0.88f).setDuration(360).setUpdateListener {
                     glassNavRail.invalidate()
-            glassSearchBubble.invalidate()
+                    glassSearchBubble.invalidate()
                     if (currentTab == HomeTab.SETTINGS) {
                         glassSettingsSidebar.invalidate()
                         glassSettingsDetail.invalidate()
@@ -2880,10 +2997,10 @@ class MainActivity : Activity() {
                 return@launch
             }
 
-            val cached = seriesDetachedLayers[item.query]
+            val cached = seriesDetachedLayers[cacheKey]
                 ?.takeIf { !it.inpaintedBackground.isRecycled && !it.foregroundCutout.isRecycled }
                 ?: engine.preRenderCache.getSeriesDetachedCache(item.query)?.also { disk ->
-                    seriesDetachedLayers[item.query] = disk
+                    seriesDetachedLayers[cacheKey] = disk
                 }
             if (cached != null) {
                 depthHomeBackdrop.setLayers(cached.inpaintedBackground, cached.foregroundCutout)
@@ -2895,7 +3012,7 @@ class MainActivity : Activity() {
                 .setDuration(380)
                 .setUpdateListener {
                     glassNavRail.invalidate()
-            glassSearchBubble.invalidate()
+                    glassSearchBubble.invalidate()
                     if (currentTab == HomeTab.SETTINGS) {
                         glassSettingsSidebar.invalidate()
                         glassSettingsDetail.invalidate()
@@ -2926,8 +3043,8 @@ class MainActivity : Activity() {
                         if (!old.foregroundCutout.isRecycled) old.foregroundCutout.recycle()
                     }
                 }
-                seriesDetachedLayers[item.query] = detached
-                if (activeBackdropQuery == item.query &&
+                seriesDetachedLayers[cacheKey] = detached
+                if (activeBackdropQuery == cacheKey &&
                     engine.displayPrefs.value.seriesBackdropMode == SeriesBackdropMode.DEPTH_DETACHED
                 ) {
                     depthHomeBackdrop.setLayers(detached.inpaintedBackground, detached.foregroundCutout)
@@ -3492,13 +3609,13 @@ class MainActivity : Activity() {
                 is UpdateState.UpToDate -> {
                     latestUpdateMessage = "Up to date · PIC v${result.currentVersion}"
                     showToast("Up to date (v${result.currentVersion})")
-                    if (isSettingsShowing(SettingsCategory.UPDATES)) renderSettingsCategory()
+                    if (isSettingsShowing(SettingsCategory.APP_SETTINGS)) renderSettingsCategory()
                 }
                 is UpdateState.Available -> installRelease(result.release, isRollback = false)
                 is UpdateState.Error -> {
                     latestUpdateMessage = result.message
                     showToast(result.message)
-                    if (isSettingsShowing(SettingsCategory.UPDATES)) renderSettingsCategory()
+                    if (isSettingsShowing(SettingsCategory.APP_SETTINGS)) renderSettingsCategory()
                 }
                 else -> Unit
             }
@@ -3591,20 +3708,32 @@ class MainActivity : Activity() {
     }
 
     private fun renderProximity(prox: ProximityState) {
-        glassProximityBadge.visibility = if (prox.enabled) View.VISIBLE else View.GONE
-        txtProximityBadge.text = prox.statusText
-        txtProximityBadge.setTextColor(
-            if (prox.isNearby) Color.rgb(142, 225, 198) else Color.rgb(226, 232, 240)
-        )
-        if (isSettingsShowing(SettingsCategory.SECURITY_PROXIMITY)) {
+        if (isSettingsShowing(SettingsCategory.APP_SETTINGS) || isSettingsShowing(SettingsCategory.CONNECTIONS)) {
             renderSettingsCategory()
         }
     }
 
+    private fun updateLockMediaVisibility() {
+        val show = engine.clockStyle.value.showMediaPlayer && engine.lockMedia.state.value.hasActiveMedia
+        glassLockMedia.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
     private fun renderLockMedia(media: LockMediaState) {
-        txtLockMediaTitle.text = media.title
+        txtLockMediaTitle.text = media.title.ifBlank { "Now Playing" }
         txtLockMediaSubtitle.text = media.subtitle
         btnMediaPlayPause.text = if (media.isPlaying) "⏸" else "▶"
+        pbLockMediaProgress.progress = (media.progressFraction * 100f).roundToInt().coerceIn(0, 100)
+        val art = media.artwork
+        if (art != null && !art.isRecycled) {
+            imgLockMediaArt.setImageBitmap(art)
+            imgLockMediaArt.clearColorFilter()
+            imgLockMediaArt.scaleType = ImageView.ScaleType.CENTER_CROP
+        } else {
+            imgLockMediaArt.setImageResource(R.drawable.ic_app_gallery)
+            imgLockMediaArt.setColorFilter(Color.argb(190, 255, 255, 255))
+            imgLockMediaArt.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        updateLockMediaVisibility()
     }
 
     private fun renderLauncher(state: LauncherState) {
@@ -3802,7 +3931,7 @@ class MainActivity : Activity() {
                 showToast("No AirPlay/Mirroring app detected yet")
             }
         })
-        homeHdmiRow.addView(createHomeInputGlassCard("Lock Screen", "Depth clock & media controls") {
+        homeHdmiRow.addView(createHomeInputGlassCard(strings.lockScreen, "") {
             engine.lockManually()
         })
         homeHdmiRow.setPadding(0, 0, (12 * d).toInt(), (4 * d).toInt())
@@ -3841,16 +3970,18 @@ class MainActivity : Activity() {
                     if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
                 )
             })
-            addView(TextView(context).apply {
-                text = subtitle
-                setTextColor(if (isLight) Color.rgb(51, 65, 85) else if (matte) RecsUi.MUTED else Color.rgb(226, 232, 240))
-                textSize = 11f
-                maxLines = 1
-                setShadowLayer(
-                    if (matte) 0f else 6f, 0f, if (matte) 0f else 1.5f,
-                    if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
-                )
-            })
+            if (subtitle.isNotBlank()) {
+                addView(TextView(context).apply {
+                    text = subtitle
+                    setTextColor(if (isLight) Color.rgb(51, 65, 85) else if (matte) RecsUi.MUTED else Color.rgb(226, 232, 240))
+                    textSize = 11f
+                    maxLines = 1
+                    setShadowLayer(
+                        if (matte) 0f else 6f, 0f, if (matte) 0f else 1.5f,
+                        if (isLight) Color.argb(120, 255, 255, 255) else Color.argb(225, 0, 0, 0)
+                    )
+                })
+            }
         }
         glass.addView(inner)
         glass.setOnFocusChangeListener { v, focused ->
@@ -3873,34 +4004,120 @@ class MainActivity : Activity() {
 
     private fun rebuildHdmiPane(state: LauncherState) {
         hdmiContainer.removeAllViews()
-        val sources = state.hdmiSources
-        if (sources.isEmpty()) {
-            hdmiContainer.addView(createSettingRow("No hardware HDMI input detected", "Tap to open AirPlay / Screen Mirror instead", "Mirror") {
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        hdmiFrostedScrim.background = RecsUi.rounded(
+            if (isLight) Color.argb(136, 238, 242, 248) else Color.argb(82, 9, 13, 22),
+            20f * d
+        )
+
+        val primaryHdmi = state.hdmiSources.firstOrNull()
+        val hdmiTitle = primaryHdmi?.label ?: "HDMI Input"
+        val hdmiSub = if (primaryHdmi?.isConnected == true) strings.connected else strings.hdmiNoSignal
+        val hdmiBadge = if (primaryHdmi?.isConnected == true) strings.open else strings.ready
+
+        hdmiContainer.addView(
+            createHdmiBoxCard(
+                title = hdmiTitle,
+                subtitle = hdmiSub,
+                badge = hdmiBadge,
+                addEndMargin = true
+            ) {
+                if (primaryHdmi != null) {
+                    if (engine.launcher.launchHdmi(primaryHdmi)) {
+                        returningFromExternalApp = true
+                    } else {
+                        showToast("Could not open ${primaryHdmi.label}")
+                    }
+                } else {
+                    showToast(strings.hdmiNoSignal)
+                }
+            }
+        )
+
+        hdmiContainer.addView(
+            createHdmiBoxCard(
+                title = strings.airplayMirror,
+                subtitle = strings.airplaySub,
+                badge = "Cast",
+                addEndMargin = false
+            ) {
                 if (engine.launcher.launchMirroring()) {
                     returningFromExternalApp = true
                 } else {
                     showToast("No AirPlay/Mirroring app detected yet")
                 }
+            }
+        )
+    }
+
+    private fun createHdmiBoxCard(
+        title: String,
+        subtitle: String,
+        badge: String,
+        addEndMargin: Boolean,
+        onClick: () -> Unit
+    ): View {
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val matte = isCleanMatte()
+        val titleColor = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+        val subColor = if (isLight) Color.rgb(51, 65, 85) else Color.rgb(218, 226, 238)
+        val badgeColor = if (isLight) Color.rgb(4, 120, 87) else Color.rgb(142, 225, 198)
+        val normalBg = when {
+            isLight && matte -> Color.WHITE
+            isLight -> Color.argb(208, 248, 250, 252)
+            matte -> Color.rgb(30, 37, 49)
+            else -> Color.argb(176, 18, 24, 36)
+        }
+        val focusBg = when {
+            isLight -> Color.rgb(209, 238, 228)
+            else -> Color.argb(220, 38, 52, 68)
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = RecsUi.rounded(normalBg, 18f * d)
+            isClickable = true
+            isFocusable = true
+            setPadding((24 * d).toInt(), (24 * d).toInt(), (24 * d).toInt(), (24 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, (210 * d).toInt(), 1f).apply {
+                if (addEndMargin) marginEnd = (16 * d).toInt()
+            }
+            addView(TextView(context).apply {
+                text = title
+                setTextColor(titleColor)
+                textSize = 22f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
             })
-        } else {
-            for (source in sources) {
-                val badge = if (source.isConnected) "Connected" else "Ready"
-                hdmiContainer.addView(createSettingRow(source.label, "Switch projector display input", badge) {
-                    if (engine.launcher.launchHdmi(source)) {
-                        returningFromExternalApp = true
-                    } else {
-                        showToast("Could not open ${source.label}")
-                    }
-                })
+            addView(TextView(context).apply {
+                text = subtitle
+                setTextColor(subColor)
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(0, (8 * d).toInt(), 0, (18 * d).toInt())
+            })
+            addView(TextView(context).apply {
+                text = badge
+                setTextColor(if (isLight) Color.WHITE else Color.rgb(10, 14, 20))
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                background = RecsUi.rounded(badgeColor, 999f * d)
+                setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), (8 * d).toInt())
+            })
+            setOnFocusChangeListener { v, focused ->
+                if (focused) soundEngine.playFocus()
+                v.background = RecsUi.rounded(if (focused) focusBg else normalBg, 18f * d)
+                FluidViewPhysics.springScale(v, if (focused) 1.04f else 1.0f)
+            }
+            setOnClickListener { v ->
+                soundEngine.playClick()
+                FluidViewPhysics.kickEnergy(v, 0.75f)
+                onClick()
             }
         }
-        hdmiContainer.addView(createSettingRow("Wireless Cast · AirPlay / Screen Mirror", "Stream phone or laptop wirelessly", "Cast") {
-            if (engine.launcher.launchMirroring()) {
-                returningFromExternalApp = true
-            } else {
-                showToast("No AirPlay/Mirroring app detected yet")
-            }
-        })
     }
 
     private fun renderClockStyle(style: LockClockStyle) {
@@ -3912,7 +4129,7 @@ class MainActivity : Activity() {
         btnClockColor.text = "Color: ${style.colorPreset.label}"
         btnToggleDate.text = if (style.showDate) "Date: On" else "Date: Off"
         btnToggleMediaPlayer.text = if (style.showMediaPlayer) "Media: On" else "Media: Off"
-        glassLockMedia.visibility = if (style.showMediaPlayer) View.VISIBLE else View.GONE
+        updateLockMediaVisibility()
 
         val lockEnabled = engine.lockScreen.getConfig().depthEffectEnabled
         depthLockView.depthEffectEnabled = lockEnabled && style.depthMode == ClockDepthMode.BEHIND
@@ -3921,7 +4138,7 @@ class MainActivity : Activity() {
 
     private fun updateAnimatedForegroundState() {
         val activeOpt = engine.wallpapers.getActiveOption()
-        val isClockVisible = engine.lockScreen.state.value.stage == LockStage.CLOCK
+        val isClockVisible = engine.lockScreen.state.value.stage == LockStage.CLOCK || editorOpenedFromSettings
         val depthBehind = engine.lockScreen.getConfig().depthEffectEnabled &&
             engine.clockStyle.value.depthMode == ClockDepthMode.BEHIND
         val isLiveShader = activeOpt.mediaType == WallpaperMediaType.LIVE_SHADER
@@ -3980,18 +4197,25 @@ class MainActivity : Activity() {
             imgPinBackdrop.setImageBitmap(scene.wallpaper)
         }
         glassLockMedia.invalidate()
-        glassLockActions.invalidate()
     }
 
     private fun renderSleepState(sleepState: SleepTimerState) {
-        if (isSettingsShowing(SettingsCategory.DISPLAY_LOCK)) {
+        if (isSettingsShowing(SettingsCategory.DISPLAY)) {
             renderSettingsCategory()
         }
     }
 
-    private fun renderDimOverlay(alpha: Float) {
-        dimOverlay.alpha = alpha
-        dimOverlay.visibility = if (alpha > 0.01f) View.VISIBLE else View.GONE
+    private fun focusInitialHomeTarget() {
+        if (currentTab == HomeTab.HOME) {
+            paneHomeScroll.scrollTo(0, 0)
+            if (btnHeroResume.visibility == View.VISIBLE) {
+                btnHeroResume.requestFocus()
+            } else {
+                navTabs[currentTab]?.requestFocus()
+            }
+        } else {
+            navTabs[currentTab]?.requestFocus()
+        }
     }
 
     private fun renderLockState(lockState: LockScreenState) {
@@ -4152,6 +4376,8 @@ class MainActivity : Activity() {
                 lockoutCountdownJob?.cancel()
                 if (prev == LockStage.CLOCK || prev == LockStage.PIN_PAD) {
                     soundEngine.playUnlock()
+                    engine.resetIdleTimer()
+                    engine.launcher.notifySessionStarted()
                 }
                 animatedLockWallpaper.setActive(false)
                 animatedLockForeground.running = false
@@ -4165,14 +4391,14 @@ class MainActivity : Activity() {
                     ScreenTransitionAnimator.animateUnlockToHome(
                         lockClockOverlay, lockPinOverlay, unlockContentContainer, homeContainer, glassNavRail
                     ) {
-                        navTabs[currentTab]?.requestFocus()
+                        focusInitialHomeTarget()
                         if (currentTab == HomeTab.HOME) startHomeBackdropDrift()
                     }
                 } else {
                     homeContainer.visibility = View.VISIBLE
                     lockClockOverlay.visibility = View.GONE
                     lockPinOverlay.visibility = View.GONE
-                    navTabs[currentTab]?.requestFocus()
+                    focusInitialHomeTarget()
                     if (currentTab == HomeTab.HOME) startHomeBackdropDrift()
                 }
             }
@@ -4390,7 +4616,7 @@ class MainActivity : Activity() {
             return
         }
         weatherService.getCached()?.let { cached ->
-            val label = cached.pillText()
+            val label = cached.minimalText()
             txtHomeWeather.text = label
             txtLockWeather.text = label
             txtHomeWeather.visibility = View.VISIBLE
@@ -4399,7 +4625,7 @@ class MainActivity : Activity() {
         uiScope.launch {
             val snap = weatherService.fetchIfEnabled(enabled = true, force = force) ?: return@launch
             if (!engine.displayPrefs.value.showWeatherPill) return@launch
-            val label = snap.pillText()
+            val label = snap.minimalText()
             txtHomeWeather.text = label
             txtLockWeather.text = label
             txtHomeWeather.visibility = View.VISIBLE
@@ -4971,10 +5197,7 @@ class MainActivity : Activity() {
                 val v = engine.launcher.state.value.status.volumePercent
                 liquidDropHud.showVolume(v, muted = v == 0)
             }
-            "dim_cycle" -> {
-                val nextDim = engine.cycleNightDim()
-                liquidDropHud.showBrightness(((1f - nextDim) * 100f).roundToInt(), if (nextDim <= 0.01f) "Brightness" else "Night Dim")
-            }
+            "dim_cycle" -> Unit
             "media_prev" -> engine.lockMedia.previous()
             "media_play" -> engine.lockMedia.playPause()
             "media_next" -> engine.lockMedia.next()
@@ -5365,15 +5588,22 @@ class MainActivity : Activity() {
     }
 
     private class ShowRailAdapter(
-        private val items: List<ShowCardItem>,
+        private var items: List<ShowCardItem>,
         private val showSeeAllCard: Boolean,
-        private val totalCatalogCount: Int,
+        private var totalCatalogCount: Int,
+        private val isLightProvider: () -> Boolean,
         private val bindCard: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit,
         private val onFocused: (ShowCardItem, Int) -> Unit,
         private val onClick: (ShowCardItem) -> Unit,
         private val onSeeAllClick: () -> Unit,
         private val onUpPressed: ((Int) -> Boolean)? = null
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+        fun submitItems(newItems: List<ShowCardItem>, totalCount: Int = newItems.size) {
+            items = newItems
+            totalCatalogCount = totalCount
+            notifyDataSetChanged()
+        }
 
         override fun getItemViewType(position: Int): Int {
             return if (showSeeAllCard && position == items.size) VIEW_TYPE_SEE_ALL else VIEW_TYPE_SHOW
@@ -5389,10 +5619,11 @@ class MainActivity : Activity() {
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val isLight = isLightProvider()
             if (holder is SeeAllViewHolder) {
-                holder.bind(position, totalCatalogCount, onSeeAllClick, onUpPressed)
+                holder.bind(position, totalCatalogCount, isLight, onSeeAllClick, onUpPressed)
             } else if (holder is ShowViewHolder) {
-                holder.bind(position, items[position], bindCard, onFocused, onClick, onUpPressed)
+                holder.bind(position, items[position], isLight, bindCard, onFocused, onClick, onUpPressed)
             }
         }
 
@@ -5402,14 +5633,45 @@ class MainActivity : Activity() {
             private val cardSeeAll: View = itemView.findViewById(R.id.cardSeeAll)
             private val txtCount: TextView = itemView.findViewById(R.id.txtSeeAllCount)
 
-            fun bind(position: Int, totalCount: Int, onClick: () -> Unit, onUpPressed: ((Int) -> Boolean)?) {
+            init {
+                val radiusPx = 14f * itemView.resources.displayMetrics.density
+                cardSeeAll.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                    }
+                }
+                cardSeeAll.clipToOutline = true
+            }
+
+            fun bind(position: Int, totalCount: Int, isLight: Boolean, onClick: () -> Unit, onUpPressed: ((Int) -> Boolean)?) {
                 txtCount.text = "$totalCount shows"
+                cardSeeAll.setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+                txtCount.setTextColor(if (isLight) Color.rgb(51, 65, 85) else Color.rgb(203, 213, 225))
                 cardSeeAll.setOnFocusChangeListener { v, focused ->
-                    FluidViewPhysics.springScale(v, if (focused) 1.09f else 1.0f, if (focused) 0.9f else 0f)
+                    FluidViewPhysics.springScale(v, if (focused) 1.13f else 1.0f, if (focused) 1.25f else 0f)
+                    FluidViewPhysics.springTilt(v, if (focused) 4.5f else 0f, if (focused) -6.0f else 0f)
+                }
+                cardSeeAll.setOnGenericMotionListener { v, event ->
+                    if (event.action == MotionEvent.ACTION_HOVER_MOVE && v.width > 0 && v.height > 0) {
+                        val nx = ((event.x / v.width) - 0.5f) * 2f
+                        val ny = ((event.y / v.height) - 0.5f) * 2f
+                        FluidViewPhysics.springTilt(v, -ny * 8.5f, nx * 9.5f)
+                    } else if (event.action == MotionEvent.ACTION_HOVER_EXIT && !v.isFocused) {
+                        FluidViewPhysics.springTilt(v, 0f, 0f)
+                    }
+                    false
                 }
                 cardSeeAll.setOnKeyListener { _, keyCode, event ->
-                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP && onUpPressed != null) {
-                        onUpPressed(position)
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                FluidViewPhysics.kickEnergy(cardSeeAll, 0.9f)
+                                onClick()
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP -> onUpPressed?.invoke(position) ?: false
+                            else -> false
+                        }
                     } else {
                         false
                     }
@@ -5442,12 +5704,14 @@ class MainActivity : Activity() {
             fun bind(
                 position: Int,
                 item: ShowCardItem,
+                isLight: Boolean,
                 bindCard: (ShowCardItem, PopOutPosterCardView, TextView, TextView) -> Unit,
                 onFocused: (ShowCardItem, Int) -> Unit,
                 onClick: (ShowCardItem) -> Unit,
                 onUpPressed: ((Int) -> Boolean)?
             ) {
                 txtRank.rankText = item.rank.toString()
+                txtRank.strokeColor = if (isLight) Color.argb(215, 15, 23, 42) else Color.argb(215, 255, 255, 255)
                 txtShowTitle.text = item.title
                 txtShowMeta.text = item.meta
                 bindCard(item, popOutPosterView, txtShowTitle, txtShowMeta)

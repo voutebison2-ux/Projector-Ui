@@ -1,6 +1,7 @@
 package com.projector.launcher.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -50,12 +51,13 @@ import kotlinx.coroutines.withContext
 /** Titles from the installed streaming apps, each with the chance that the viewer will like it. */
 class RecommendationsActivity : Activity() {
 
-    private enum class Mode { FOR_YOU, SEARCH, RATED }
+    private enum class Mode { FOR_YOU, LISTS, SEARCH, RATED }
 
     private sealed interface Item
     private class Header(val text: String) : Item
     private object Guide : Item
     private object EmptyFiltered : Item
+    private object EmptyList : Item
     private class Card(
         val title: Title,
         val badge: String,
@@ -67,6 +69,7 @@ class RecommendationsActivity : Activity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: RecommendationEngine
+    private lateinit var watchlistStore: WatchlistStore
     private lateinit var strings: PicStrings
     private lateinit var pal: RecsPalette
     private var isGlassStyle: Boolean = false
@@ -76,6 +79,7 @@ class RecommendationsActivity : Activity() {
     private lateinit var search: EditText
     private lateinit var searchRow: View
     private lateinit var btnForYou: TextView
+    private lateinit var btnLists: TextView
     private lateinit var btnLogWatched: TextView
     private lateinit var btnYourRatings: TextView
     private lateinit var filterScroll: HorizontalScrollView
@@ -84,6 +88,7 @@ class RecommendationsActivity : Activity() {
     private val adapter = CardAdapter()
     private var mode = Mode.FOR_YOU
     private var activeFilters = RecsFilterState()
+    private var selectedPlaylistId: String? = null
     private var results: List<Title> = emptyList()
     private var latestSeen: List<SeenGuess> = emptyList()
     private var latestMatches: List<Recommendation> = emptyList()
@@ -104,12 +109,20 @@ class RecommendationsActivity : Activity() {
         isLightTheme = prefs.themeMode == AppThemeMode.LIGHT
         isGlassStyle = prefs.interfaceStyle == InterfaceStyle.LIQUID_GLASS
         engine = RecommendationEngine.get(this)
+        watchlistStore = WatchlistStore.get(this)
         impressions = SeenImpressionTracker(this)
         val root = buildLayout()
         setContentView(root)
         ColorLayer.attach(root, uiScope, ColorManager.get(this))
         show(if (intent.getBooleanExtra(EXTRA_LOG, false)) Mode.SEARCH else Mode.FOR_YOU)
         uiScope.launch { engine.log.drop(1).collect { refresh() } }
+        uiScope.launch {
+            watchlistStore.data.drop(1).collect {
+                if (mode == Mode.FOR_YOU || mode == Mode.LISTS) {
+                    applyFiltersAndRender()
+                }
+            }
+        }
     }
 
     private fun buildLayout(): View {
@@ -181,18 +194,25 @@ class RecommendationsActivity : Activity() {
         }
         val back = RecsUi.button(this, "← ${strings.back}") { handleBack() }
         btnForYou = RecsUi.button(this, strings.recsForYou, primary = true) { show(Mode.FOR_YOU) }
+        btnLists = RecsUi.button(this, strings.recsLists) { show(Mode.LISTS) }
         btnLogWatched = RecsUi.button(this, strings.recsLogWatched) { show(Mode.SEARCH) }
         btnYourRatings = RecsUi.button(this, strings.recsYourRatings) { show(Mode.RATED) }
         val connect = RecsUi.button(this, strings.recsConnectApps) {
             setResult(RESULT_OPEN_SETTINGS)
             finish()
         }
-        val bar = LinearLayout(this).apply {
+        val barInner = LinearLayout(this).apply {
             addView(back, RecsUi.wrap(end = dp(10)))
             addView(btnForYou, RecsUi.wrap(end = dp(8)))
+            addView(btnLists, RecsUi.wrap(end = dp(8)))
             addView(btnLogWatched, RecsUi.wrap(end = dp(8)))
             addView(btnYourRatings, RecsUi.wrap(end = dp(8)))
             addView(connect)
+        }
+        val bar = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            addView(barInner)
         }
         filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -309,6 +329,7 @@ class RecommendationsActivity : Activity() {
             }
         }
         style(btnForYou, mode == Mode.FOR_YOU)
+        style(btnLists, mode == Mode.LISTS)
         style(btnLogWatched, mode == Mode.SEARCH)
         style(btnYourRatings, mode == Mode.RATED)
     }
@@ -338,7 +359,7 @@ class RecommendationsActivity : Activity() {
         val pool: List<Title> = when (mode) {
             Mode.FOR_YOU -> (latestMatches.map { it.title } + latestSeen.map { it.title }).distinctBy { it.id }
             Mode.RATED -> engine.log.value.ratings.map { it.title }
-            Mode.SEARCH -> emptyList()
+            Mode.LISTS, Mode.SEARCH -> emptyList()
         }
         filterRow.removeAllViews()
 
@@ -380,6 +401,33 @@ class RecommendationsActivity : Activity() {
             }
         }
 
+        if (mode == Mode.LISTS) {
+            val wlData = watchlistStore.data.value
+            filterRow.addView(makePill("${strings.watchlist} (${wlData.watchlist.size})", selectedPlaylistId == null) {
+                selectedPlaylistId = null
+                applyFiltersAndRender()
+            })
+            for (pl in wlData.playlists) {
+                filterRow.addView(makePill("${pl.name} (${pl.items.size})", selectedPlaylistId == pl.id) {
+                    selectedPlaylistId = pl.id
+                    applyFiltersAndRender()
+                })
+            }
+            filterRow.addView(makePill(strings.newPlaylist, false) {
+                showCreatePlaylistDialog()
+            })
+            val activePl = wlData.playlists.firstOrNull { it.id == selectedPlaylistId }
+            if (activePl != null) {
+                filterRow.addView(makePill(strings.renamePlaylist, false) {
+                    showRenamePlaylistDialog(activePl)
+                })
+                filterRow.addView(makePill(strings.deletePlaylist, false) {
+                    confirmDeletePlaylist(activePl)
+                })
+            }
+            return
+        }
+
         val allLabel = if (pool.isEmpty()) strings.filterAll else "${strings.filterAll} (${pool.size})"
         filterRow.addView(makePill(allLabel, activeFilters.isAll) {
             activeFilters = activeFilters.clear()
@@ -406,6 +454,24 @@ class RecommendationsActivity : Activity() {
         val log = engine.log.value
         when (mode) {
             Mode.FOR_YOU -> adapter.submit(forYou(log, latestSeen, latestMatches))
+            Mode.LISTS -> {
+                val wlData = watchlistStore.data.value
+                val activePl = wlData.playlists.firstOrNull { it.id == selectedPlaylistId }
+                if (selectedPlaylistId != null && activePl == null) {
+                    selectedPlaylistId = null
+                    renderFilterBar()
+                }
+                val listTitles = activePl?.items ?: wlData.watchlist
+                heading.text = activePl?.name ?: strings.watchlist
+                status.text = "${listTitles.size}"
+                val cards = listTitles.map { t ->
+                    val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
+                    val badge = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
+                        ?: (activePl?.name ?: strings.watchlist)
+                    Card(t, badge, kindOf(t))
+                }
+                adapter.submit(cards.ifEmpty { listOf(EmptyList) })
+            }
             Mode.RATED -> {
                 val rated = log.ratings
                     .filter { RecsFilterHelper.matches(it.title, activeFilters) }
@@ -459,6 +525,9 @@ class RecommendationsActivity : Activity() {
                     Card(t, badgeText, kindOf(t))
                 })
             }
+            Mode.LISTS -> {
+                applyFiltersAndRender()
+            }
             Mode.RATED -> {
                 heading.text = strings.recsYourRatings
                 status.text = if (log.ratings.isEmpty()) strings.recsNothingRated else strings.recsSearchPrompt
@@ -511,6 +580,22 @@ class RecommendationsActivity : Activity() {
             val baseTitle = if (seen.any { it.fromEvidence }) strings.recsProbablyWatched else strings.recsHaveYouWatched
             add(Header(baseTitle))
             add(Shelf("seen", seenCards))
+        }
+
+        val savedWatchlist = watchlistStore.data.value.watchlist.filter { RecsFilterHelper.matches(it, activeFilters) }
+        if (savedWatchlist.isNotEmpty()) {
+            add(Header(strings.watchlist))
+            add(
+                Shelf(
+                    id = "watchlist",
+                    cards = savedWatchlist.take(15).map { t ->
+                        val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
+                        val badge = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
+                            ?: strings.watchlist
+                        Card(t, badge, kindOf(t))
+                    }
+                )
+            )
         }
 
         val filteredMatches = matches.filter { RecsFilterHelper.matches(it.title, activeFilters) }
@@ -651,6 +736,7 @@ class RecommendationsActivity : Activity() {
             is Header -> -2L - item.text.hashCode().toLong().and(0xFFFFFFFFL)
             is Shelf -> -1_000_000L - item.id.hashCode().toLong().and(0xFFFFFL)
             EmptyFiltered -> -3L
+            EmptyList -> -4L
             Guide -> -1L
         }
 
@@ -661,6 +747,7 @@ class RecommendationsActivity : Activity() {
             is Header -> 1
             is Shelf -> 3
             EmptyFiltered -> 4
+            EmptyList -> 5
             Guide -> 2
         }
 
@@ -669,6 +756,7 @@ class RecommendationsActivity : Activity() {
             1 -> HeaderHolder(RecsUi.text(parent.context, "", 17f, pal.text, bold = true))
             3 -> ShelfHolder(RecyclerView(parent.context))
             4 -> object : RecyclerView.ViewHolder(buildEmptyFiltered()) {}
+            5 -> object : RecyclerView.ViewHolder(buildEmptyList()) {}
             else -> object : RecyclerView.ViewHolder(buildGuide()) {}
         }
 
@@ -677,7 +765,7 @@ class RecommendationsActivity : Activity() {
                 is Card -> (holder as CardHolder).bind(item)
                 is Header -> (holder as HeaderHolder).label.text = item.text
                 is Shelf -> (holder as ShelfHolder).bind(item.id, item.cards)
-                EmptyFiltered, Guide -> Unit
+                EmptyFiltered, EmptyList, Guide -> Unit
             }
         }
 
@@ -773,6 +861,74 @@ class RecommendationsActivity : Activity() {
             val d = label.resources.displayMetrics.density
             label.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
             label.setPadding((7 * d).toInt(), (14 * d).toInt(), 0, (4 * d).toInt())
+        }
+    }
+
+    private fun showCreatePlaylistDialog() {
+        val input = EditText(this).apply {
+            hint = strings.playlistNameHint
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        AlertDialog.Builder(this)
+            .setTitle(strings.createPlaylistTitle)
+            .setView(input)
+            .setPositiveButton(strings.apply) { _, _ ->
+                val created = watchlistStore.createPlaylist(input.text?.toString().orEmpty())
+                if (created != null) {
+                    selectedPlaylistId = created.id
+                    applyFiltersAndRender()
+                }
+            }
+            .setNegativeButton(strings.close, null)
+            .show()
+    }
+
+    private fun showRenamePlaylistDialog(pl: TitlePlaylist) {
+        val input = EditText(this).apply {
+            setText(pl.name)
+            selectAll()
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        AlertDialog.Builder(this)
+            .setTitle(strings.renamePlaylist)
+            .setView(input)
+            .setPositiveButton(strings.apply) { _, _ ->
+                watchlistStore.renamePlaylist(pl.id, input.text?.toString().orEmpty())
+                applyFiltersAndRender()
+            }
+            .setNegativeButton(strings.close, null)
+            .show()
+    }
+
+    private fun confirmDeletePlaylist(pl: TitlePlaylist) {
+        AlertDialog.Builder(this)
+            .setTitle("${strings.deletePlaylist}: ${pl.name}?")
+            .setPositiveButton(strings.deletePlaylist) { _, _ ->
+                watchlistStore.deletePlaylist(pl.id)
+                selectedPlaylistId = null
+                applyFiltersAndRender()
+            }
+            .setNegativeButton(strings.close, null)
+            .show()
+    }
+
+    private fun buildEmptyList(): View {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val msg = if (selectedPlaylistId == null) strings.watchlistEmpty else strings.playlistEmpty
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = RecsUi.rounded(if (isGlassStyle && !isLightTheme) Color.argb(120, 24, 34, 52) else pal.surface, 16 * d)
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(7), dp(14), dp(7), dp(6)) }
+            addView(RecsUi.text(context, msg, 14.5f, pal.text, bold = true).apply { gravity = Gravity.CENTER })
+            addView(
+                RecsUi.button(context, strings.recsForYou, primary = true) { show(Mode.FOR_YOU) },
+                RecsUi.wrap(top = dp(12))
+            )
         }
     }
 

@@ -14,6 +14,7 @@ import com.projector.launcher.core.depth.DepthMap
 import com.projector.launcher.core.depth.DetachedDepthLayers
 import com.projector.launcher.core.media.SeriesArtworkService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -190,6 +191,65 @@ class PreRenderCacheManager(context: Context) {
                 cacheSizeKb = sizeKb,
                 fastModeEnabled = true
             )
+        }
+    }
+
+    /**
+     * Automatically pre-renders depth maps & cutouts for any uncached static wallpapers
+     * in the background with gentle pacing for 1 GB RAM projectors.
+     */
+    suspend fun preRenderWallpapersDepthIfNeeded(
+        wallpapers: WallpaperRepository,
+        depthEstimator: DepthEstimator,
+        maxWallpaperWidth: Int = 1280
+    ) {
+        val wpList = wallpapers.listOptions()
+            .filter { it.mediaType == WallpaperMediaType.STATIC_IMAGE }
+            .take(MAX_PRE_RENDER_WALLPAPERS)
+        if (wpList.isEmpty()) return
+
+        val threshold = wallpapers.getDepthThreshold()
+        val thresholdBucket = (threshold * 100f).roundToInt()
+        val maxH = (maxWallpaperWidth * 9) / 16
+
+        withContext(Dispatchers.Default) {
+            var cachedAny = false
+            for (wp in wpList) {
+                val hasScaled = getCachedScaledWallpaper(wp.id) != null
+                val hasDepth = getWallpaperCache(wp.id, thresholdBucket) != null
+                if (hasScaled && hasDepth) continue
+                try {
+                    val bmp = wallpapers.loadBitmap(wp, maxWidth = maxWallpaperWidth, maxHeight = maxH)
+                    saveScaledWallpaper(wp.id, bmp)
+                    val depth = depthEstimator.estimate(bmp)
+                    val cutout = DepthLayerCompositor.createForegroundCutout(
+                        source = bmp,
+                        depthMap = depth,
+                        threshold = threshold,
+                        feather = 0.10f,
+                        maxDimension = 960
+                    )
+                    val thumb = Bitmap.createScaledBitmap(bmp, 32, 18, true)
+                    val px = IntArray(32 * 18)
+                    thumb.getPixels(px, 0, 32, 0, 0, 32, 18)
+                    if (thumb !== bmp) thumb.recycle()
+                    val accent = DepthClockContour.extractAdaptiveTint(px)
+                    saveWallpaperCache(wp.id, thresholdBucket, depth, cutout, accent)
+                    cutout.recycle()
+                    bmp.recycle()
+                    cachedAny = true
+                } catch (_: Exception) {
+                    // Skip unreadable media gracefully
+                }
+                delay(80L)
+            }
+            if (cachedAny) {
+                val kb = computeCacheSizeKb()
+                _progress.value = _progress.value.copy(
+                    cacheSizeKb = kb,
+                    statusLabel = if (fastModeEnabled) "Fast Mode ON (${kb} KB cached)" else "Depth ready (${kb} KB cached)"
+                )
+            }
         }
     }
 

@@ -364,7 +364,7 @@ class WebRemoteServer(
     private fun buildMobileHtml(tok: String): String {
         val fr = isFrench
         val tNav = if (fr) "Navigation" else "Navigation"
-        val tVol = if (fr) "Volume &amp; Luminosité" else "Volume &amp; Brightness"
+        val tVol = if (fr) "Volume" else "Volume"
         val tMedia = if (fr) "Média" else "Media"
         val tSearch = if (fr) "Rechercher" else "Search &amp; Type"
         val tSearchPh = if (fr) "Applis ou séries…" else "Search apps or shows…"
@@ -374,7 +374,6 @@ class WebRemoteServer(
         val tBack = if (fr) "← Retour" else "← Back"
         val tLock = if (fr) "Verr." else "Lock"
         val tMute = if (fr) "Muet" else "Mute"
-        val tDim = if (fr) "☀ Nuit" else "☀ Dim"
         val tTheme = if (fr) "Sombre / Clair" else "Dark / Light"
         val tSaver = if (fr) "Veille" else "Screensaver"
         val tConnected = if (fr) "v2.01.000 · Connecté" else "v2.01.000 · Connected"
@@ -431,7 +430,6 @@ background:rgba(0,0,0,.35);color:#fff;font-size:14px;outline:none}
     <button onclick="cmd('vol_down')">Vol −</button>
     <button onclick="cmd('vol_mute')">$tMute</button>
     <button onclick="cmd('vol_up')">Vol +</button>
-    <button onclick="cmd('dim_cycle')">$tDim</button>
   </div>
 </div>
 <div class="glass">

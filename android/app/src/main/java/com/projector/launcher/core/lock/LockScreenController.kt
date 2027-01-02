@@ -81,6 +81,7 @@ class LockScreenController(context: Context) {
     fun lockNow() {
         keyBuffer.clear()
         pinBuffer.setLength(0)
+        clearLastInactive()
         activeChallengeMode = resolveDefaultChallengeMode()
         _state.value = buildState(stage = LockStage.CLOCK)
     }
@@ -149,6 +150,7 @@ class LockScreenController(context: Context) {
     }
 
     fun checkSleepLockOnResume(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (_state.value.stage != LockStage.UNLOCKED) return false
         val last = prefs.getLong(KEY_LAST_INACTIVE_MS, 0L)
         if (LockoutPolicy.shouldLockAfterInactive(last, nowMs) &&
             getConfig().enabled &&
@@ -157,6 +159,9 @@ class LockScreenController(context: Context) {
             clearLastInactive()
             lockNow()
             return true
+        }
+        if (last > 0L) {
+            clearLastInactive()
         }
         return false
     }
@@ -214,6 +219,7 @@ class LockScreenController(context: Context) {
         pinBuffer.setLength(0)
         return if (ok) {
             clearFailures()
+            clearLastInactive()
             _state.value = buildState(stage = LockStage.UNLOCKED, nowMs = now)
             true
         } else {
@@ -251,6 +257,7 @@ class LockScreenController(context: Context) {
         val ok = PinSequenceHasher.verifyPattern(dots, expectedHash)
         return if (ok) {
             clearFailures()
+            clearLastInactive()
             _state.value = buildState(stage = LockStage.UNLOCKED, nowMs = now)
             true
         } else {
@@ -295,6 +302,7 @@ class LockScreenController(context: Context) {
         keyBuffer.clear()
         return if (ok) {
             clearFailures()
+            clearLastInactive()
             _state.value = buildState(stage = LockStage.UNLOCKED, nowMs = now)
             true
         } else {

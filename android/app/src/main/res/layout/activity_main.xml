@@ -134,23 +134,22 @@
                         android:id="@+id/txtHomeWeather"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_marginBottom="10dp"
-                        android:background="@drawable/settings_row_bg"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="5dp"
-                        android:text="☀ --°C"
-                        android:textColor="#E2E8F0"
-                        android:textSize="12sp"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginBottom="9dp"
+                        android:background="@android:color/transparent"
+                        android:includeFontPadding="false"
+                        android:text="--°C"
+                        android:textColor="#CBD5E1"
+                        android:textSize="22sp"
                         android:textStyle="bold"
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Real QWEA0 LiquidGlassView search button matching glassNavRail exactly -->
+                <!-- Real QWEA0 LiquidGlassView search button matching glassNavRail -->
                 <com.example.liquidglass.LiquidGlassView
                     android:id="@+id/glassSearchBubble"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:layout_marginEnd="10dp"
                     app:adaptiveTint="false"
                     app:bevelWidth="14dp"
@@ -164,8 +163,8 @@
 
                     <FrameLayout
                         android:id="@+id/btnSearchBubble"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
                         android:layout_gravity="center"
                         android:background="@drawable/nav_tab_idle_bg"
                         android:clickable="true"
@@ -173,8 +172,8 @@
 
                         <ImageView
                             android:id="@+id/imgSearchBubbleIcon"
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
                             android:layout_gravity="center"
                             android:contentDescription="Search"
                             android:src="@drawable/ic_search" />
@@ -492,14 +491,14 @@
                             android:paddingEnd="24dp"
                             android:paddingBottom="8dp" />
 
-                        <!-- Section 2: Most Used Apps -->
+                        <!-- Section 2: Recommended Apps -->
                         <TextView
                             android:id="@+id/txtMostUsedHeader"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:layout_marginBottom="8dp"
-                            android:text="Most Used Apps"
+                            android:text="Recommended Apps"
                             android:textColor="#FFFFFF"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -588,22 +587,32 @@
                         android:requiresFadingEdge="vertical" />
                 </LinearLayout>
 
-                <!-- HDMI TAB: HDMI Sources & Wireless Mirroring -->
-                <ScrollView
+                <!-- HDMI TAB: 2 Side-by-Side Boxes over subtle frosted scrim -->
+                <FrameLayout
                     android:id="@+id/paneHdmi"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:fadingEdgeLength="40dp"
-                    android:requiresFadingEdge="vertical"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
                     android:visibility="gone">
+
+                    <View
+                        android:id="@+id/hdmiFrostedScrim"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="#52090D16" />
 
                     <LinearLayout
                         android:id="@+id/hdmiContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:paddingTop="8dp" />
-                </ScrollView>
+                        android:layout_gravity="center"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:padding="24dp" />
+                </FrameLayout>
 
                 <!-- SETTINGS TAB: Real 2-Pane Liquid Glass Settings -->
                 <LinearLayout
@@ -652,87 +661,45 @@
                                 android:textStyle="bold" />
 
                             <TextView
-                                android:id="@+id/setCatDisplay"
+                                android:id="@+id/setCatConnections"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
+                                android:layout_marginBottom="6dp"
                                 android:background="@drawable/settings_cat_active_bg"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:paddingHorizontal="14dp"
-                                android:text="Display &amp; Lock"
+                                android:text="Connections"
                                 android:textColor="#0E1014"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
 
                             <TextView
-                                android:id="@+id/setCatPicture"
+                                android:id="@+id/setCatDisplay"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
+                                android:layout_marginBottom="6dp"
                                 android:background="@drawable/nav_tab_idle_bg"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:paddingHorizontal="14dp"
-                                android:text="Picture &amp; Color"
+                                android:text="Display"
                                 android:textColor="#F1F5F9"
                                 android:textSize="13sp" />
 
                             <TextView
-                                android:id="@+id/setCatTaste"
+                                android:id="@+id/setCatAppSettings"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
+                                android:layout_marginBottom="6dp"
                                 android:background="@drawable/nav_tab_idle_bg"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:paddingHorizontal="14dp"
-                                android:text="Taste &amp; Watching"
-                                android:textColor="#F1F5F9"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/setCatSecurity"
-                                android:layout_width="match_parent"
-                                android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
-                                android:background="@drawable/nav_tab_idle_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:paddingHorizontal="14dp"
-                                android:text="Security &amp; Proximity"
-                                android:textColor="#F1F5F9"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/setCatWifi"
-                                android:layout_width="match_parent"
-                                android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
-                                android:background="@drawable/nav_tab_idle_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:paddingHorizontal="14dp"
-                                android:text="Wi-Fi"
-                                android:textColor="#F1F5F9"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/setCatBluetooth"
-                                android:layout_width="match_parent"
-                                android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
-                                android:background="@drawable/nav_tab_idle_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:paddingHorizontal="14dp"
-                                android:text="Bluetooth"
+                                android:text="App Settings"
                                 android:textColor="#F1F5F9"
                                 android:textSize="13sp" />
 
@@ -740,26 +707,12 @@
                                 android:id="@+id/setCatAudio"
                                 android:layout_width="match_parent"
                                 android:layout_height="44dp"
-                                android:layout_marginBottom="4dp"
                                 android:background="@drawable/nav_tab_idle_bg"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:paddingHorizontal="14dp"
                                 android:text="Audio"
-                                android:textColor="#F1F5F9"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/setCatUpdates"
-                                android:layout_width="match_parent"
-                                android:layout_height="44dp"
-                                android:background="@drawable/nav_tab_idle_bg"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:paddingHorizontal="14dp"
-                                android:text="Updates &amp; About"
                                 android:textColor="#F1F5F9"
                                 android:textSize="13sp" />
                         </LinearLayout>
@@ -1042,74 +995,40 @@
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- Optional Weather Pill on Lock Screen (0 network calls when disabled) -->
+        <!-- Minimal Weather Temperature on Lock Screen (no pill, no emoji) -->
         <TextView
             android:id="@+id/txtLockWeather"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="start|top"
-            android:layout_marginStart="22dp"
-            android:layout_marginTop="52dp"
-            android:background="@drawable/settings_row_bg"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
-            android:shadowColor="#E0000000"
+            android:layout_marginStart="28dp"
+            android:layout_marginTop="24dp"
+            android:background="@android:color/transparent"
+            android:shadowColor="#B0000000"
             android:shadowDy="1.5"
             android:shadowRadius="6"
-            android:text="☀ --°C"
+            android:text="--°C"
             android:textColor="#FFFFFF"
-            android:textSize="11.5sp"
+            android:textSize="16sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <!-- Top-right Phone Proximity Status Badge (shown when enabled) -->
-        <com.example.liquidglass.LiquidGlassView
-            android:id="@+id/glassProximityBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end|top"
-            android:layout_marginTop="16dp"
-            android:layout_marginEnd="22dp"
-            android:visibility="gone"
-            app:adaptiveTint="false"
-            app:bevelWidth="16dp"
-            app:cornerRadius="999dp"
-            app:dispersionStrength="0.12"
-            app:glassMaterial="regular"
-            app:glassTint="#08141E"
-            app:glassTintStrength="0.42"
-            app:refractionHeight="10dp"
-            app:sensorHighlight="true">
-
-            <TextView
-                android:id="@+id/txtProximityBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="7dp"
-                android:shadowColor="#E0000000"
-                android:shadowDy="1.5"
-                android:shadowRadius="6"
-                android:text="Phone Proximity: Watching"
-                android:textColor="#8EE1C6"
-                android:textSize="11sp" />
-        </com.example.liquidglass.LiquidGlassView>
-
-        <!-- Bottom-left Toggleable Liquid Glass Media Player -->
+        <!-- Apple Lock Screen Style Horizontal Media Player (hidden when nothing plays) -->
         <com.example.liquidglass.LiquidGlassView
             android:id="@+id/glassLockMedia"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="start|bottom"
-            android:layout_marginStart="24dp"
-            android:layout_marginBottom="18dp"
+            android:layout_marginStart="28dp"
+            android:layout_marginBottom="32dp"
+            android:visibility="gone"
             app:adaptiveTint="false"
             app:bevelWidth="20dp"
             app:cornerRadius="24dp"
             app:dispersionStrength="0.14"
             app:glassMaterial="regular"
             app:glassTint="#080C14"
-            app:glassTintStrength="0.40"
+            app:glassTintStrength="0.44"
             app:refractionHeight="14dp"
             app:sensorHighlight="true">
 
@@ -1119,11 +1038,20 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="14dp"
-                android:paddingVertical="10dp">
+                android:paddingVertical="12dp">
+
+                <ImageView
+                    android:id="@+id/imgLockMediaArt"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:background="#26FFFFFF"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop" />
 
                 <LinearLayout
-                    android:layout_width="168dp"
+                    android:layout_width="164dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
                     android:layout_marginEnd="10dp"
                     android:orientation="vertical">
 
@@ -1133,66 +1061,78 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:shadowColor="#E0000000"
-                        android:shadowDy="1.5"
-                        android:shadowRadius="6"
-                        android:text="Media Controls"
+                        android:shadowColor="#C0000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:text=""
                         android:textColor="#FFFFFF"
-                        android:textSize="13sp"
+                        android:textSize="13.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/txtLockMediaSubtitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:shadowColor="#E0000000"
-                        android:shadowDy="1.5"
-                        android:shadowRadius="6"
-                        android:text="Ready · Play / Pause"
-                        android:textColor="#E2E8F0"
-                        android:textSize="11sp" />
+                        android:shadowColor="#B0000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:text=""
+                        android:textColor="#D0DAE8"
+                        android:textSize="11.5sp" />
+
+                    <ProgressBar
+                        android:id="@+id/pbLockMediaProgress"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="3dp"
+                        android:layout_marginTop="7dp"
+                        android:max="100"
+                        android:progress="0"
+                        android:progressBackgroundTint="#44FFFFFF"
+                        android:progressTint="#FFFFFF" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/btnMediaPrev"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/pin_key_bg"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/nav_tab_idle_bg"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="⏮"
                     android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="14sp" />
 
                 <TextView
                     android:id="@+id/btnMediaPlayPause"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/nav_tab_active_bg"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/nav_tab_idle_bg"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="▶"
-                    android:textColor="#0E1014"
-                    android:textSize="14sp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnMediaNext"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/pin_key_bg"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/nav_tab_idle_bg"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="⏭"
                     android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
         </com.example.liquidglass.LiquidGlassView>
 
@@ -1204,49 +1144,6 @@
             android:layout_gravity="center_horizontal|bottom"
             android:layout_marginBottom="20dp"
             android:background="@drawable/pill_handle_bg" />
-
-        <!-- Bottom-right Liquid Glass Lock Screen Actions -->
-        <com.example.liquidglass.LiquidGlassView
-            android:id="@+id/glassLockActions"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end|bottom"
-            android:layout_marginEnd="24dp"
-            android:layout_marginBottom="18dp"
-            app:adaptiveTint="false"
-            app:bevelWidth="18dp"
-            app:cornerRadius="999dp"
-            app:dispersionStrength="0.14"
-            app:glassMaterial="regular"
-            app:glassTint="#080C14"
-            app:glassTintStrength="0.40"
-            app:refractionHeight="12dp"
-            app:sensorHighlight="true">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:padding="4dp">
-
-                <TextView
-                    android:id="@+id/btnLockPickImage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:background="@drawable/nav_tab_idle_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="16dp"
-                    android:shadowColor="#E0000000"
-                    android:shadowDy="1.5"
-                    android:shadowRadius="6"
-                    android:text="Customize"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </com.example.liquidglass.LiquidGlassView>
     </FrameLayout>
 
     <!-- ================================================================ -->
@@ -2975,21 +2872,48 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <!-- Night Dimmer Overlay -->
-    <View
-        android:id="@+id/dimOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#000000"
-        android:clickable="false"
-        android:focusable="false"
-        android:visibility="gone" />
-
-    <!-- Top-most Liquid Water-Drop Volume / Brightness HUD (visible even under Night Dim) -->
+    <!-- Top-most Liquid Water-Drop Volume / Brightness HUD -->
     <com.projector.launcher.ui.LiquidDropHudView
         android:id="@+id/liquidDropHud"
         android:layout_width="match_parent"
         android:layout_height="140dp"
         android:layout_gravity="top|center_horizontal"
         android:visibility="gone" />
+
+    <!-- Brief Startup Loading Splash (~320ms fade-out) -->
+    <FrameLayout
+        android:id="@+id/startupSplashOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#090C12"
+        android:clickable="true"
+        android:elevation="40dp"
+        android:focusable="true">
+
+        <LinearLayout
+            android:id="@+id/startupSplashLogo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/txtStartupSplashWordmark"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.18"
+                android:text="PIC"
+                android:textColor="#FFFFFF"
+                android:textSize="44sp"
+                android:textStyle="bold" />
+
+            <View
+                android:id="@+id/startupSplashAccentBar"
+                android:layout_width="72dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="10dp"
+                android:background="#8EE1C6" />
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

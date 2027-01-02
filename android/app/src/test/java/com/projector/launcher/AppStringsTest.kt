@@ -30,6 +30,12 @@ class AppStringsTest {
         assertNotEquals(en.recsHeading, fr.recsHeading)
         assertTrue(fr.settingLanguage.isNotBlank())
         assertTrue(fr.settingTheme.isNotBlank())
+        assertNotEquals(en.recommendedApps, fr.recommendedApps)
+        assertNotEquals(en.catConnections, fr.catConnections)
+        assertNotEquals(en.catDisplay, fr.catDisplay)
+        assertNotEquals(en.catAppSettings, fr.catAppSettings)
+        assertNotEquals(en.settingAppIcons, fr.settingAppIcons)
+        assertNotEquals(en.hdmiNoSignal, fr.hdmiNoSignal)
     }
 
     @Test

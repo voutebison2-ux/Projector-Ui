@@ -19,6 +19,7 @@ class WeatherParserTest {
         assertEquals("Paris", snap.city)
         assertEquals(1234L, snap.fetchedAtMs)
         assertEquals("☀ 22°C · Paris", snap.pillText())
+        assertEquals("22°C", snap.minimalText())
     }
 
     @Test

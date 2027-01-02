@@ -2,6 +2,7 @@ package com.projector.launcher.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -9,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -21,6 +23,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -259,8 +262,33 @@ class RatingDialog(
             )
         }
         if (!askedAfterWatching) {
+            val wlStore = WatchlistStore.get(activity)
+            val listRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val btnWatchlist = RecsUi.button(
+                context,
+                if (WatchlistCodec.isInWatchlist(wlStore.data.value, title.id)) s.inWatchlist else s.addToWatchlist
+            ) {
+                // Updated below via reference
+            }
+            btnWatchlist.setOnClickListener {
+                val saved = wlStore.toggleWatchlist(title)
+                btnWatchlist.text = if (saved) s.inWatchlist else s.addToWatchlist
+                RecsUi.toast(activity, if (saved) s.inWatchlist else s.addToWatchlist)
+            }
+            val initialPlCount = WatchlistCodec.playlistsContaining(wlStore.data.value, title.id).size
+            val btnPlaylist = RecsUi.button(
+                context,
+                if (initialPlCount > 0) "${s.addToPlaylist} ($initialPlCount)" else s.addToPlaylist
+            ) {}
+            btnPlaylist.setOnClickListener {
+                showPlaylistPickerDialog(wlStore, s, btnPlaylist)
+            }
+            listRow.addView(btnWatchlist, RecsUi.wrap(end = dp(8)))
+            listRow.addView(btnPlaylist)
+            column.addView(listRow, RecsUi.wrap(top = dp(10)))
+
             column.addView(RecsUi.text(context, s.recsSeenItPrompt, 12f, pal.muted)
-                .apply { setPadding(0, dp(16), 0, 0) })
+                .apply { setPadding(0, dp(14), 0, 0) })
         }
 
         val rates = LinearLayout(context)
@@ -487,6 +515,55 @@ class RatingDialog(
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun showPlaylistPickerDialog(
+        wlStore: WatchlistStore,
+        s: com.projector.launcher.core.i18n.PicStrings,
+        btnPlaylist: TextView
+    ) {
+        fun refreshLabel() {
+            val count = WatchlistCodec.playlistsContaining(wlStore.data.value, title.id).size
+            btnPlaylist.text = if (count > 0) "${s.addToPlaylist} ($count)" else s.addToPlaylist
+        }
+        val current = wlStore.data.value
+        val containing = WatchlistCodec.playlistsContaining(current, title.id)
+        val labels = (current.playlists.map { pl ->
+            val prefix = if (pl.id in containing) "✓ " else ""
+            "$prefix${pl.name} (${pl.items.size})"
+        } + s.newPlaylist).toTypedArray()
+
+        AlertDialog.Builder(activity)
+            .setTitle(title.name)
+            .setItems(labels) { _, which ->
+                if (which < current.playlists.size) {
+                    val pl = current.playlists[which]
+                    val added = wlStore.toggleInPlaylist(pl.id, title)
+                    refreshLabel()
+                    RecsUi.toast(activity, if (added) "✓ ${pl.name}" else "${pl.name}")
+                } else {
+                    val input = EditText(activity).apply {
+                        hint = s.playlistNameHint
+                        isSingleLine = true
+                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                    }
+                    AlertDialog.Builder(activity)
+                        .setTitle(s.createPlaylistTitle)
+                        .setView(input)
+                        .setPositiveButton(s.apply) { _, _ ->
+                            val created = wlStore.createPlaylist(input.text?.toString().orEmpty())
+                            if (created != null) {
+                                wlStore.toggleInPlaylist(created.id, title)
+                                refreshLabel()
+                                RecsUi.toast(activity, "✓ ${created.name}")
+                            }
+                        }
+                        .setNegativeButton(s.close, null)
+                        .show()
+                }
+            }
+            .setNegativeButton(s.close, null)
+            .show()
     }
 
     private fun later() {
