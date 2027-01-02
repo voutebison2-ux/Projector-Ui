@@ -14,13 +14,15 @@ import org.junit.Test
 class BuiltinAppsAndExplorerTest {
 
     @Test
-    fun builtinAppsCatalogContainsAllFiveApps() {
-        assertEquals(5, BuiltinApps.all.size)
+    fun builtinAppsCatalogContainsAllSixAppsWithStorageLast() {
+        assertEquals(6, BuiltinApps.all.size)
+        assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_RECS))
         assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_BROWSER))
         assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_GALLERY))
         assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_FILES))
-        assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_STORAGE))
         assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_REMOTE))
+        assertTrue(BuiltinApps.isBuiltin(BuiltinApps.PKG_STORAGE))
+        assertEquals(BuiltinApps.PKG_STORAGE, BuiltinApps.all.last().packageName)
         assertFalse(BuiltinApps.isBuiltin("com.netflix.ninja"))
         assertNotNull(BuiltinApps.find(BuiltinApps.PKG_GALLERY))
         assertNull(BuiltinApps.find("com.example.unknown"))

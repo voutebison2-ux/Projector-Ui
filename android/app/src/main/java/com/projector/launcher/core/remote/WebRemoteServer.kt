@@ -5,8 +5,10 @@ import android.graphics.Color
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -20,6 +22,8 @@ import kotlin.math.max
  * Pure JVM protocol & security helpers for the on-device Phone Web Remote.
  */
 object WebRemoteProtocol {
+
+    const val MAX_APK_UPLOAD_BYTES: Long = 250L * 1024L * 1024L
 
     private val allowedActions = setOf(
         "up", "down", "left", "right", "ok", "back", "home",
@@ -47,6 +51,24 @@ object WebRemoteProtocol {
 
     fun shouldAutoStopOnUiClose(isRunning: Boolean, hasConnectedPhone: Boolean): Boolean =
         isRunning && !hasConnectedPhone
+
+    fun sanitizeApkFilename(raw: String?): String {
+        val base = raw.orEmpty()
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .trim()
+            .trimStart('.')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        if (base.isBlank() || base.equals(".apk", ignoreCase = true) || base.equals("apk", ignoreCase = true)) {
+            return "uploaded.apk"
+        }
+        val withExt = if (base.endsWith(".apk", ignoreCase = true)) base else "$base.apk"
+        return if (withExt.length <= 80) {
+            withExt
+        } else {
+            withExt.substring(0, 76).trimEnd('.') + ".apk"
+        }
+    }
 
     fun parseQueryParams(target: String): Map<String, String> {
         val qIdx = target.indexOf('?')
@@ -80,7 +102,9 @@ class WebRemoteServer(
     private val preferredPort: Int = 8787,
     private val onCommand: (action: String, value: String) -> Unit,
     private val stateProvider: () -> String,
-    private val onClientConnected: (() -> Unit)? = null
+    private val onClientConnected: (() -> Unit)? = null,
+    private val uploadDir: File? = null,
+    private val onApkUploaded: ((File) -> Unit)? = null
 ) {
 
     @Volatile
@@ -163,19 +187,24 @@ class WebRemoteServer(
     }
 
     private fun handleClient(socket: Socket) {
-        socket.soTimeout = 3_500
-        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
-        val requestLine = reader.readLine() ?: return
+        socket.soTimeout = 5_000
+        val input = BufferedInputStream(socket.getInputStream(), 16 * 1024)
+        val requestLine = readHeaderLine(input) ?: return
         val parts = requestLine.split(' ')
         if (parts.size < 2) return
         val method = parts[0].uppercase()
         val rawTarget = parts[1]
 
-        // Drain headers quickly (bounded)
+        // Read raw HTTP headers without buffering ahead past CRLFCRLF (keeps binary APK bodies intact)
+        val headers = HashMap<String, String>()
         var lines = 0
-        while (lines < 32) {
-            val h = reader.readLine()
-            if (h.isNullOrEmpty()) break
+        while (lines < 48) {
+            val h = readHeaderLine(input) ?: break
+            if (h.isEmpty()) break
+            val colon = h.indexOf(':')
+            if (colon > 0) {
+                headers[h.substring(0, colon).trim().lowercase()] = h.substring(colon + 1).trim()
+            }
             lines++
         }
 
@@ -210,10 +239,90 @@ class WebRemoteServer(
                 onCommand(action, value)
                 writeResponse(out, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
             }
+            path == "/api/upload-apk" && method == "POST" -> {
+                handleApkUpload(socket, input, out, params, headers)
+            }
             else -> {
                 writeResponse(out, "404 Not Found", "text/plain; charset=utf-8", "Not found")
             }
         }
+    }
+
+    private fun handleApkUpload(
+        socket: Socket,
+        input: BufferedInputStream,
+        out: OutputStream,
+        params: Map<String, String>,
+        headers: Map<String, String>
+    ) {
+        val dir = uploadDir
+        if (dir == null) {
+            writeResponse(out, "503 Service Unavailable", "application/json; charset=utf-8", """{"ok":false,"err":"upload_disabled"}""")
+            return
+        }
+        val contentLength = headers["content-length"]?.toLongOrNull() ?: -1L
+        if (contentLength <= 0L) {
+            writeResponse(out, "400 Bad Request", "application/json; charset=utf-8", """{"ok":false,"err":"empty_or_missing_length"}""")
+            return
+        }
+        if (contentLength > WebRemoteProtocol.MAX_APK_UPLOAD_BYTES) {
+            writeResponse(out, "413 Payload Too Large", "application/json; charset=utf-8", """{"ok":false,"err":"file_too_large"}""")
+            return
+        }
+
+        socket.soTimeout = 120_000
+        dir.mkdirs()
+        val safeName = WebRemoteProtocol.sanitizeApkFilename(params["name"])
+        val destFile = File(dir, safeName)
+        val partFile = File(dir, "$safeName.part")
+
+        var totalRead = 0L
+        try {
+            FileOutputStream(partFile).use { fos ->
+                val buf = ByteArray(16 * 1024)
+                while (totalRead < contentLength) {
+                    val toRead = minOf(buf.size.toLong(), contentLength - totalRead).toInt()
+                    val n = input.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    fos.write(buf, 0, n)
+                    totalRead += n
+                }
+                fos.flush()
+            }
+            if (totalRead != contentLength) {
+                partFile.delete()
+                writeResponse(out, "400 Bad Request", "application/json; charset=utf-8", """{"ok":false,"err":"truncated_upload"}""")
+                return
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!partFile.renameTo(destFile)) {
+                partFile.copyTo(destFile, overwrite = true)
+                partFile.delete()
+            }
+            val escaped = safeName.replace("\\", "\\\\").replace("\"", "\\\"")
+            writeResponse(out, "200 OK", "application/json; charset=utf-8", """{"ok":true,"file":"$escaped"}""")
+            onApkUploaded?.invoke(destFile)
+        } catch (_: Exception) {
+            partFile.delete()
+            writeResponse(out, "500 Internal Server Error", "application/json; charset=utf-8", """{"ok":false,"err":"write_failed"}""")
+        }
+    }
+
+    private fun readHeaderLine(input: BufferedInputStream, maxBytes: Int = 8192): String? {
+        val out = ByteArrayOutputStream(128)
+        while (out.size() < maxBytes) {
+            val b = input.read()
+            if (b == -1) {
+                return if (out.size() == 0) null else out.toString("UTF-8")
+            }
+            if (b == '\n'.code) {
+                break
+            }
+            if (b != '\r'.code) {
+                out.write(b)
+            }
+        }
+        return out.toString("UTF-8")
     }
 
     private fun writeResponse(out: OutputStream, status: String, contentType: String, body: String) {
@@ -268,11 +377,17 @@ class WebRemoteServer(
         val tDim = if (fr) "☀ Nuit" else "☀ Dim"
         val tTheme = if (fr) "Sombre / Clair" else "Dark / Light"
         val tSaver = if (fr) "Veille" else "Screensaver"
-        val tConnected = if (fr) "v2.00.000 · Connecté" else "v2.00.000 · Connected"
+        val tConnected = if (fr) "v2.01.000 · Connecté" else "v2.01.000 · Connected"
         val tTabHome = if (fr) "Accueil" else "Home"
         val tTabApps = if (fr) "Applis" else "Apps"
         val tTabSet = if (fr) "Rég." else "Set"
         val tTitle = if (fr) "TÉLÉCOMMANDE PIC" else "PIC REMOTE"
+        val tApkTitle = if (fr) "Installer un APK sur le projecteur" else "Install APK on Projector"
+        val tApkSend = if (fr) "Envoyer &amp; Installer" else "Send &amp; Install"
+        val tApkPick = if (fr) "Sélectionnez d'abord un fichier .apk" else "Pick an .apk file first"
+        val tApkUploading = if (fr) "Envoi en cours…" else "Uploading…"
+        val tApkDone = if (fr) "Envoyé ! Confirmez l'installation sur le projecteur." else "Sent! Check projector to install."
+        val tApkFail = if (fr) "Échec de l'envoi : " else "Upload failed: "
         return """
 <!doctype html><html lang="${if (fr) "fr" else "en"}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -347,11 +462,26 @@ background:rgba(0,0,0,.35);color:#fff;font-size:14px;outline:none}
     <button onclick="cmd('screensaver','toggle')">$tSaver</button>
   </div>
 </div>
+<div class="glass">
+  <div class="lbl">$tApkTitle</div>
+  <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
+  <button class="accent" style="margin-top:8px;width:100%" id="apkBtn" onclick="sendApk()">$tApkSend</button>
+  <div id="apkSt" style="font-size:12px;color:#9eead2;margin-top:6px"></div>
+</div>
 <div class="glass"><div class="lbl">$tApps</div><div class="apps" id="apps"></div></div>
 <script>
 const K='$tok';
 function cmd(a,v){fetch('/api/cmd?k='+K+'&a='+encodeURIComponent(a)+'&v='+encodeURIComponent(v||''),{method:'POST'}).then(()=>setTimeout(loadState,180)).catch(()=>{});}
 function doSearch(){const v=document.getElementById('q').value.trim();if(v)cmd('search',v);}
+function sendApk(){
+  const el=document.getElementById('apk'),st=document.getElementById('apkSt'),btn=document.getElementById('apkBtn');
+  const f=el.files&&el.files[0];
+  if(!f){st.textContent='$tApkPick';return;}
+  btn.disabled=true;st.textContent='$tApkUploading';
+  fetch('/api/upload-apk?k='+K+'&name='+encodeURIComponent(f.name),{method:'POST',body:f})
+    .then(r=>r.json()).then(d=>{st.textContent=d.ok?'$tApkDone':('$tApkFail'+(d.err||'error'));})
+    .catch(e=>{st.textContent='$tApkFail'+e;}).finally(()=>{btn.disabled=false;});
+}
 function loadState(){fetch('/api/state?k='+K).then(r=>r.json()).then(d=>{
 document.getElementById('st').textContent='v'+d.version+' · Vol '+d.vol+'% · '+d.tab+' · '+d.theme;
 const box=document.getElementById('apps');box.innerHTML='';

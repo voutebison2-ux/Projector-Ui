@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Deep teal rounded badge -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M12,3 L36,3 C40.97,3 45,7.03 45,12 L45,36 C45,40.97 40.97,45 36,45 L12,45 C7.03,45 3,40.97 3,36 L3,12 C3,7.03 7.03,3 12,3 Z" />
+    <!-- Minimal 4-point sparkle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,11 C24.7,19.4 28.6,23.3 37,24 C28.6,24.7 24.7,28.6 24,37 C23.3,28.6 19.4,24.7 11,24 C19.4,23.3 23.3,19.4 24,11 Z" />
+</vector>

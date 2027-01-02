@@ -13,6 +13,7 @@ import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +59,8 @@ class InAppNetworkBluetoothController(context: Context) {
 
     private val discoveredBt = linkedMapOf<String, BtDeviceItem>()
     private var receiverRegistered = false
+    private var lastWifiAutoScanMs = 0L
+    private var lastBtAutoScanMs = 0L
 
     private val receiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -122,6 +125,7 @@ class InAppNetworkBluetoothController(context: Context) {
             return "Wi-Fi is currently turned off"
         }
         return try {
+            lastWifiAutoScanMs = SystemClock.elapsedRealtime()
             @Suppress("DEPRECATION")
             val started = wm.startScan()
             refreshWifiResults()
@@ -129,6 +133,18 @@ class InAppNetworkBluetoothController(context: Context) {
         } catch (_: SecurityException) {
             "Grant Location permission to scan Wi-Fi inside PIC"
         }
+    }
+
+    fun autoScanWifiIfDue(minIntervalMs: Long = 15_000L): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (lastWifiAutoScanMs != 0L && now - lastWifiAutoScanMs < minIntervalMs) {
+            refreshWifiResults()
+            return false
+        }
+        val wm = wifiManager ?: return false
+        if (!wm.isWifiEnabled) return false
+        scanWifi()
+        return true
     }
 
     @SuppressLint("MissingPermission")
@@ -257,11 +273,39 @@ class InAppNetworkBluetoothController(context: Context) {
         return try {
             if (!adapter.isEnabled) return "Bluetooth is off"
             if (adapter.isDiscovering) adapter.cancelDiscovery()
+            lastBtAutoScanMs = SystemClock.elapsedRealtime()
             val ok = adapter.startDiscovery()
             refreshBluetooth()
             if (ok) "Scanning nearby Bluetooth devices…" else "Could not start Bluetooth scan"
         } catch (_: SecurityException) {
             "Grant Bluetooth permission to scan devices inside PIC"
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun autoScanBtIfDue(minIntervalMs: Long = 15_000L): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (lastBtAutoScanMs != 0L && now - lastBtAutoScanMs < minIntervalMs) {
+            refreshBluetooth()
+            return false
+        }
+        val adapter = btManager?.adapter ?: return false
+        return try {
+            if (!adapter.isEnabled || adapter.isDiscovering) return false
+            startBtScan()
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stopBtScan() {
+        val adapter = btManager?.adapter ?: return
+        try {
+            if (adapter.isDiscovering) adapter.cancelDiscovery()
+        } catch (_: SecurityException) {
+            // ignore
         }
     }
 

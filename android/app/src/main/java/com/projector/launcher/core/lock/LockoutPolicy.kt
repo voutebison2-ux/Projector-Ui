@@ -10,6 +10,13 @@ import kotlin.math.ceil
 object LockoutPolicy {
 
     const val MAX_FREE_ATTEMPTS = 5
+    const val SLEEP_LOCK_THRESHOLD_MS = 5L * 60L * 1_000L
+
+    fun shouldLockAfterInactive(
+        lastInactiveMs: Long,
+        nowMs: Long,
+        thresholdMs: Long = SLEEP_LOCK_THRESHOLD_MS
+    ): Boolean = lastInactiveMs > 0L && (nowMs - lastInactiveMs) >= thresholdMs
 
     fun cooldownSecondsForFailures(failedAttempts: Int): Int = when {
         failedAttempts < MAX_FREE_ATTEMPTS -> 0

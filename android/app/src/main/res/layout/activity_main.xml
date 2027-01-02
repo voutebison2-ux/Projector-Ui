@@ -73,7 +73,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="v2.00.000"
+                    android:text="v2.01.000"
                     android:textColor="#B8C0D0"
                     android:textSize="11sp" />
 
@@ -794,12 +794,12 @@
                     </com.example.liquidglass.LiquidGlassView>
                 </LinearLayout>
 
-                <!-- UNIVERSAL SEARCH RESULTS OVERLAY (sits directly under expanded topbar) -->
+                <!-- UNIVERSAL SEARCH RESULTS OVERLAY (transparent behind — NO big black box!) -->
                 <FrameLayout
                     android:id="@+id/searchOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="#E8090C12"
+                    android:background="@android:color/transparent"
                     android:clickable="true"
                     android:focusable="true"
                     android:paddingTop="12dp"
@@ -820,8 +820,7 @@
                         android:id="@+id/searchResultsScroll"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:fadingEdgeLength="32dp"
-                        android:requiresFadingEdge="vertical"
+                        android:scrollbars="none"
                         android:visibility="gone">
 
                         <LinearLayout
@@ -836,40 +835,63 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginBottom="10dp"
                                 android:textColor="#94A3B8"
-                                android:textSize="12sp" />
+                                android:textSize="12sp"
+                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/txtSearchAppsHeader"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginBottom="6dp"
+                                android:layout_marginBottom="8dp"
                                 android:text="Installed Apps"
                                 android:textColor="#8EE1C6"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
+                                android:textSize="13sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
-                            <LinearLayout
-                                android:id="@+id/searchAppsContainer"
+                            <HorizontalScrollView
+                                android:id="@+id/searchAppsScroll"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginBottom="14dp"
-                                android:orientation="vertical" />
+                                android:layout_marginBottom="16dp"
+                                android:clipChildren="false"
+                                android:clipToPadding="false"
+                                android:scrollbars="none"
+                                android:visibility="gone">
+
+                                <LinearLayout
+                                    android:id="@+id/searchAppsContainer"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
 
                             <TextView
                                 android:id="@+id/txtSearchShowsHeader"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginBottom="6dp"
+                                android:layout_marginBottom="8dp"
                                 android:text="Shows &amp; Series"
                                 android:textColor="#8EE1C6"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
+                                android:textSize="13sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
-                            <LinearLayout
-                                android:id="@+id/searchShowsContainer"
+                            <HorizontalScrollView
+                                android:id="@+id/searchShowsScroll"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:orientation="vertical" />
+                                android:clipChildren="false"
+                                android:clipToPadding="false"
+                                android:scrollbars="none"
+                                android:visibility="gone">
+
+                                <LinearLayout
+                                    android:id="@+id/searchShowsContainer"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
                         </LinearLayout>
                     </ScrollView>
                 </FrameLayout>
@@ -1235,6 +1257,50 @@
             android:orientation="vertical"
             android:paddingHorizontal="20dp"
             android:paddingVertical="14dp">
+
+            <!-- Padlock Timeout Screen (shown instead of PIN numbers during lockout cooldown) -->
+            <LinearLayout
+                android:id="@+id/lockoutContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingVertical="32dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/imgLockoutIcon"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_marginBottom="14dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_lock_closed" />
+
+                <TextView
+                    android:id="@+id/txtLockoutTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:shadowColor="#CC000000"
+                    android:shadowDy="2"
+                    android:shadowRadius="8"
+                    android:text="Too many attempts"
+                    android:textColor="#FFFFFF"
+                    android:textSize="21sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtLockoutCountdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:shadowColor="#CC000000"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="6"
+                    android:text="Try again in 0:30"
+                    android:textColor="#FCD34D"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <com.example.liquidglass.LiquidGlassView
                 android:id="@+id/glassPinDisplay"
@@ -2713,24 +2779,10 @@
                     android:textSize="12.5sp" />
 
                 <TextView
-                    android:id="@+id/btnFilesStorage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/settings_row_bg"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingHorizontal="16dp"
-                    android:text="Storage"
-                    android:textColor="#8EE1C6"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
                     android:id="@+id/btnCloseFiles"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/nav_tab_active_bg"
                     android:clickable="true"
                     android:focusable="true"
@@ -2738,6 +2790,20 @@
                     android:paddingHorizontal="18dp"
                     android:text="Close"
                     android:textColor="#0E1014"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnFilesStorage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/settings_row_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="16dp"
+                    android:text="Storage"
+                    android:textColor="#8EE1C6"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -2766,19 +2832,13 @@
                 android:textColor="#94A3B8"
                 android:textSize="12sp" />
 
-            <ScrollView
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvFiles"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:fadingEdgeLength="28dp"
-                android:requiresFadingEdge="vertical">
-
-                <LinearLayout
-                    android:id="@+id/filesListContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-            </ScrollView>
+                android:clipToPadding="false"
+                android:paddingBottom="12dp" />
         </LinearLayout>
     </FrameLayout>
 

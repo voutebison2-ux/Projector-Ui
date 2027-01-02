@@ -12,15 +12,20 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.projector.launcher.core.AppThemeMode
 import com.projector.launcher.core.DisplayPrefsStore
+import com.projector.launcher.core.InterfaceStyle
+import com.projector.launcher.core.browser.BrowserAddress
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.i18n.AppStrings
 import com.projector.launcher.core.recs.Recommendation
 import com.projector.launcher.core.recs.RecommendationEngine
+import com.projector.launcher.core.recs.StreamingService
 import com.projector.launcher.core.recs.Title
 import com.projector.launcher.core.recs.Verdict
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +43,8 @@ class RatingDialog(
     private val title: Title,
     private val recommendation: Recommendation? = null,
     private val askedAfterWatching: Boolean = false,
-    private val seenPercent: Int? = null
+    private val seenPercent: Int? = null,
+    private val allMatches: List<Recommendation> = emptyList()
 ) : Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,8 +57,20 @@ class RatingDialog(
         val pal = RecsUi.palette(prefs.themeMode)
         val s = AppStrings.of(prefs.language)
         val isLight = prefs.themeMode == AppThemeMode.LIGHT
+        val isGlass = prefs.interfaceStyle == InterfaceStyle.LIQUID_GLASS
         window?.setBackgroundDrawable(
-            ColorDrawable(if (isLight) Color.argb(248, 243, 245, 249) else Color.argb(250, 8, 11, 17))
+            if (isGlass) {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    if (isLight) {
+                        intArrayOf(Color.argb(242, 226, 236, 249), Color.argb(248, 245, 248, 252))
+                    } else {
+                        intArrayOf(Color.argb(242, 16, 26, 44), Color.argb(248, 8, 12, 20))
+                    }
+                )
+            } else {
+                ColorDrawable(if (isLight) Color.argb(248, 243, 245, 249) else Color.argb(250, 8, 11, 17))
+            }
         )
         val d = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
@@ -115,14 +133,47 @@ class RatingDialog(
             })
         }
 
-        val service = engine.installedServices().keys.firstOrNull { it.code in title.services }
+        // Where to watch: installed apps + saved/matching websites + Browser search fallback
+        val installedServices = engine.installedServices().keys
+        val matchingInstalled = installedServices.filter { it.code in title.services }
+        val connectedCodes = engine.log.value.connections.keys
+        val webServices = StreamingService.entries
+            .filter { it.code in title.services || (it.code in connectedCodes && title.services.isEmpty()) }
+            .filterNot { it in matchingInstalled }
+            .take(3)
+
         var first: TextView? = null
-        if (recommendation != null && service != null) {
-            first = RecsUi.button(context, "${s.recsWatchOn} ${service.label}", primary = true) {
+        val watchRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        matchingInstalled.take(3).forEachIndexed { idx, svc ->
+            val b = RecsUi.button(context, "${s.recsWatchOn} ${svc.label}", primary = idx == 0) {
                 dismiss()
-                if (!engine.open(title)) RecsUi.toast(activity, "Could not open ${service.label}")
+                if (!engine.open(title)) RecsUi.toast(activity, "Could not open ${svc.label}")
             }
-            column.addView(first, RecsUi.wrap(top = dp(16)))
+            if (first == null) first = b
+            watchRow.addView(b, RecsUi.wrap(end = dp(8)))
+        }
+        webServices.forEach { svc ->
+            val b = RecsUi.button(context, String.format(s.recsWatchInBrowser, svc.label), primary = first == null) {
+                dismiss()
+                activity.startActivity(BrowserActivity.intent(activity, svc.web))
+            }
+            if (first == null) first = b
+            watchRow.addView(b, RecsUi.wrap(end = dp(8)))
+        }
+        if (!askedAfterWatching) {
+            val webSearchBtn = RecsUi.button(context, s.recsSearchWeb, primary = first == null) {
+                dismiss()
+                activity.startActivity(BrowserActivity.intent(activity, BrowserAddress.resolve(title.name)))
+            }
+            if (first == null) first = webSearchBtn
+            watchRow.addView(webSearchBtn)
+        }
+        if (watchRow.childCount > 0) {
+            val watchScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(watchRow)
+            }
+            column.addView(watchScroll, RecsUi.wrap(top = dp(14)))
         }
         if (!askedAfterWatching) {
             column.addView(RecsUi.text(context, s.recsSeenItPrompt, 12f, pal.muted)
@@ -133,6 +184,7 @@ class RatingDialog(
         Verdict.entries.filter { it != Verdict.NOT_INTERESTED }.forEach { v ->
             val vLabel = AppStrings.verdictLabel(v.name, v.label, prefs.language)
             val b = RecsUi.button(context, vLabel) {
+                SeenImpressionTracker(activity).clear(title.id)
                 engine.update { it.rate(title, v, System.currentTimeMillis()) }
                 dismiss()
             }
@@ -145,18 +197,21 @@ class RatingDialog(
         if (askedAfterWatching) {
             others.addView(RecsUi.button(context, s.recsNotFinished) { later() }, RecsUi.wrap(end = dp(8)))
             others.addView(RecsUi.button(context, s.recsDidntWatch) {
+                SeenImpressionTracker(activity).clear(title.id)
                 engine.update { it.deny(title.id) }
                 dismiss()
             })
         } else {
             if (seenPercent != null) {
                 others.addView(RecsUi.button(context, s.recsHaventSeen) {
+                    SeenImpressionTracker(activity).clear(title.id)
                     engine.update { it.deny(title.id) }
                     dismiss()
                 }, RecsUi.wrap(end = dp(8)))
             }
             val notIntLabel = AppStrings.verdictLabel(Verdict.NOT_INTERESTED.name, Verdict.NOT_INTERESTED.label, prefs.language)
             others.addView(RecsUi.button(context, notIntLabel) {
+                SeenImpressionTracker(activity).clear(title.id)
                 engine.update { it.rate(title, Verdict.NOT_INTERESTED, System.currentTimeMillis()) }
                 dismiss()
             }, RecsUi.wrap(end = dp(8)))
@@ -172,21 +227,92 @@ class RatingDialog(
         })
         column.addView(others, RecsUi.wrap(top = dp(8)))
 
-        val root = LinearLayout(context).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(56), dp(32), dp(56), dp(32))
-            addView(poster, LinearLayout.LayoutParams(dp(200), dp(300)).apply { marginEnd = dp(32) })
+        val heroRow = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(poster, LinearLayout.LayoutParams(dp(190), dp(285)).apply { marginEnd = dp(32) })
             addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
-        setContentView(root, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        ColorLayer.attach(root, scope, ColorManager.get(activity))
+
+        val page = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(56), dp(28), dp(56), dp(28))
+            addView(heroRow)
+        }
+
+        // Similar titles horizontal strip right underneath
+        val similarItems = if (!askedAfterWatching && allMatches.isNotEmpty()) {
+            allMatches
+                .filter { it.title.id != title.id }
+                .mapNotNull { rec ->
+                    val score = RecsSimilarityHelper.similarityScore(rec.title, title)
+                    if (score > 0.0) rec to (score * 10.0 + rec.percent * 0.1) else null
+                }
+                .sortedByDescending { it.second }
+                .take(6)
+                .map { it.first }
+        } else emptyList()
+
+        if (similarItems.isNotEmpty()) {
+            page.addView(
+                RecsUi.text(context, s.recsSimilarTitles, 16f, pal.text, bold = true).apply {
+                    setPadding(0, dp(22), 0, dp(10))
+                }
+            )
+            val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            similarItems.forEach { simRec ->
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    isFocusable = true
+                    isClickable = true
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                    setOnFocusChangeListener { v, focused ->
+                        v.background = if (focused) RecsUi.rounded(pal.surfaceFocus, 12 * d) else null
+                        FluidViewPhysics.springScale(v, if (focused) 1.05f else 1f)
+                    }
+                    setOnClickListener {
+                        dismiss()
+                        RatingDialog(activity, simRec.title, simRec, allMatches = allMatches).show()
+                    }
+                }
+                val simPoster = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = RecsUi.rounded(pal.surface, 10 * d)
+                    clipToOutline = true
+                }
+                scope.launch { PosterLoader.load(simRec.title.poster)?.let(simPoster::setImageBitmap) }
+                card.addView(simPoster, LinearLayout.LayoutParams(dp(110), dp(164)).apply { bottomMargin = dp(5) })
+                card.addView(RecsUi.text(context, "${simRec.percent}% ${s.recsMatchPct}", 11f, pal.accent, bold = true))
+                card.addView(RecsUi.text(context, simRec.title.name, 11.5f, pal.text).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                strip.addView(card, LinearLayout.LayoutParams(dp(122), WRAP_CONTENT).apply { marginEnd = dp(10) })
+            }
+            page.addView(HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                clipChildren = false
+                addView(strip)
+            })
+        }
+
+        val scrollRoot = ScrollView(context).apply {
+            isFillViewport = true
+            addView(page)
+        }
+        setContentView(scrollRoot, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        ColorLayer.attach(scrollRoot, scope, ColorManager.get(activity))
         if (askedAfterWatching) setOnCancelListener { later() }
         setOnDismissListener { scope.cancel() }
         first?.requestFocus()
     }
 
     private fun later() {
-        engine.update { it.snooze(title.id, System.currentTimeMillis()) }
+        val autoDeny = SeenImpressionTracker(activity).recordIgnoredPrompt(title.id)
+        if (autoDeny) {
+            engine.update { it.deny(title.id) }
+        } else {
+            engine.update { it.snooze(title.id, System.currentTimeMillis()) }
+        }
         dismiss()
     }
 }
@@ -248,19 +374,35 @@ internal object RecsUi {
     }
 
     fun button(c: android.content.Context, label: String, primary: Boolean = false, onClick: () -> Unit): TextView {
-        val p = palette(c)
+        val prefs = DisplayPrefsStore(c).load()
+        val p = palette(prefs.themeMode)
+        val isGlass = prefs.interfaceStyle == InterfaceStyle.LIQUID_GLASS
         return text(c, label, 13f, p.text, bold = true).apply {
             val d = resources.displayMetrics.density
-            val radius = 12 * d
+            val radius = if (isGlass) 999f * d else 12 * d
             setTextColor(
                 android.content.res.ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                     intArrayOf(p.onAccent, if (primary) p.accent else p.text)
                 )
             )
+            val normalBg = if (isGlass) {
+                GradientDrawable().apply {
+                    val fill = if (prefs.themeMode == AppThemeMode.LIGHT) {
+                        Color.argb(190, 255, 255, 255)
+                    } else {
+                        Color.argb(120, 28, 38, 56)
+                    }
+                    setColor(fill)
+                    setStroke((1f * d).toInt().coerceAtLeast(1), if (prefs.themeMode == AppThemeMode.LIGHT) Color.argb(180, 203, 213, 225) else Color.argb(72, 255, 255, 255))
+                    cornerRadius = radius
+                }
+            } else {
+                rounded(p.surface, radius)
+            }
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), rounded(p.accent, radius))
-                addState(intArrayOf(), rounded(p.surface, radius))
+                addState(intArrayOf(), normalBg)
             }
             setPadding((16 * d).toInt(), (11 * d).toInt(), (16 * d).toInt(), (11 * d).toInt())
             isFocusable = true

@@ -74,4 +74,17 @@ class WebRemoteProtocolTest {
         assertEquals("Breaking Bad", results[1].showName)
         assertTrue(SeriesArtworkParser.parseSearchResults("bad-json").isEmpty())
     }
+
+    @Test
+    fun sanitizesUploadedApkFilenamesSafely() {
+        assertEquals("MyApp.apk", WebRemoteProtocol.sanitizeApkFilename("MyApp.apk"))
+        assertEquals("MyApp.apk", WebRemoteProtocol.sanitizeApkFilename("MyApp"))
+        assertEquals("evil.apk", WebRemoteProtocol.sanitizeApkFilename("../../evil.apk"))
+        assertEquals("app.apk", WebRemoteProtocol.sanitizeApkFilename("C:\\temp\\app.apk"))
+        assertEquals("my_app_v2.apk", WebRemoteProtocol.sanitizeApkFilename("my app (v2).apk".replace("(", "").replace(")", "")))
+        assertEquals("cool_app_.apk", WebRemoteProtocol.sanitizeApkFilename("cool app!.apk"))
+        assertEquals("uploaded.apk", WebRemoteProtocol.sanitizeApkFilename(""))
+        assertEquals("uploaded.apk", WebRemoteProtocol.sanitizeApkFilename(null))
+        assertEquals("uploaded.apk", WebRemoteProtocol.sanitizeApkFilename("...apk"))
+    }
 }

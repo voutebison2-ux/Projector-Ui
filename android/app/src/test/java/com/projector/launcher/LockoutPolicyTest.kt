@@ -44,4 +44,13 @@ class LockoutPolicyTest {
         assertEquals(0, LockoutPolicy.attemptsRemainingBeforeLockout(5))
         assertEquals(0, LockoutPolicy.attemptsRemainingBeforeLockout(9))
     }
+
+    @Test
+    fun locksAfterFiveMinutesInactive() {
+        val fiveMin = LockoutPolicy.SLEEP_LOCK_THRESHOLD_MS
+        assertEquals(false, LockoutPolicy.shouldLockAfterInactive(0L, 1_000_000L))
+        assertEquals(false, LockoutPolicy.shouldLockAfterInactive(1_000L, 1_000L + fiveMin - 1L))
+        assertEquals(true, LockoutPolicy.shouldLockAfterInactive(1_000L, 1_000L + fiveMin))
+        assertEquals(true, LockoutPolicy.shouldLockAfterInactive(1_000L, 1_000L + fiveMin + 60_000L))
+    }
 }

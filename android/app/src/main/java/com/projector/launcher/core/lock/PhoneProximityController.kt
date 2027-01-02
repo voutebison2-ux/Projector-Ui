@@ -66,6 +66,7 @@ class PhoneProximityController(context: Context) {
     private var lastSeenMs: Long = 0L
     private var manualLockCooldownUntilMs: Long = 0L
     private var bleScanning = false
+    private var lastBleScanStartMs = 0L
 
     private val _state = MutableStateFlow(buildState(nowMs = SystemClock.elapsedRealtime()))
     val state: StateFlow<ProximityState> = _state.asStateFlow()
@@ -240,7 +241,9 @@ class PhoneProximityController(context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun startBleScanSafe() {
-        if (!isEnabled()) return
+        if (!isEnabled() || bleScanning) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastBleScanStartMs != 0L && now - lastBleScanStartMs < BLE_SCAN_COOLDOWN_MS) return
         val adapter = btManager?.adapter ?: return
         try {
             if (!adapter.isEnabled) return
@@ -250,6 +253,7 @@ class PhoneProximityController(context: Context) {
                 .build()
             scanner.startScan(null, settings, bleCallback)
             bleScanning = true
+            lastBleScanStartMs = now
         } catch (_: SecurityException) {
             bleScanning = false
         } catch (_: Exception) {
@@ -281,5 +285,6 @@ class PhoneProximityController(context: Context) {
         private val THRESHOLD_PRESETS = listOf(-62, -70, -78)
         private const val MANUAL_LOCK_COOLDOWN_MS = 8_000L
         private const val WATCHDOG_INTERVAL_MS = 2_000L
+        private const val BLE_SCAN_COOLDOWN_MS = 10_000L
     }
 }

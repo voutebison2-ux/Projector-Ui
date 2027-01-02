@@ -118,7 +118,33 @@ class LockScreenController(context: Context) {
         keyBuffer.clear()
         pinBuffer.setLength(0)
         clearFailures()
+        clearLastInactive()
         _state.value = buildState(stage = LockStage.UNLOCKED)
+    }
+
+    fun markScreenOffOrPaused(nowMs: Long = System.currentTimeMillis()) {
+        if (_state.value.stage == LockStage.UNLOCKED) {
+            prefs.edit().putLong(KEY_LAST_INACTIVE_MS, nowMs).apply()
+        }
+    }
+
+    fun checkSleepLockOnResume(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = prefs.getLong(KEY_LAST_INACTIVE_MS, 0L)
+        if (LockoutPolicy.shouldLockAfterInactive(last, nowMs) &&
+            getConfig().enabled &&
+            getUnlockMode() != UnlockMode.NONE
+        ) {
+            clearLastInactive()
+            lockNow()
+            return true
+        }
+        return false
+    }
+
+    private fun clearLastInactive() {
+        if (prefs.getLong(KEY_LAST_INACTIVE_MS, 0L) != 0L) {
+            prefs.edit().putLong(KEY_LAST_INACTIVE_MS, 0L).apply()
+        }
     }
 
     fun refreshLockout(nowMs: Long = System.currentTimeMillis()): Int {
@@ -464,6 +490,7 @@ class LockScreenController(context: Context) {
         private const val KEY_PATTERN_INITIALIZED = "pattern_initialized"
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKOUT_UNTIL_MS = "lockout_until_ms"
+        private const val KEY_LAST_INACTIVE_MS = "last_inactive_ms"
         private const val DEFAULT_IDLE_TIMEOUT_SEC = 300
     }
 }

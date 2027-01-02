@@ -4,37 +4,21 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Cobalt rounded badge -->
+    <!-- Minimal cobalt rounded badge -->
     <path
         android:fillColor="#2563EB"
-        android:pathData="M11,2 L37,2 C41.97,2 46,6.03 46,11 L46,37 C46,41.97 41.97,46 37,46 L11,46 C6.03,46 2,41.97 2,37 L2,11 C2,6.03 6.03,2 11,2 Z" />
-    <!-- Outer globe circle -->
+        android:pathData="M12,3 L36,3 C40.97,3 45,7.03 45,12 L45,36 C45,40.97 40.97,45 36,45 L12,45 C7.03,45 3,40.97 3,36 L3,12 C3,7.03 7.03,3 12,3 Z" />
+    <!-- Minimal compass circle -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M24,11 A13,13 0 1,0 24,37 A13,13 0 1,0 24,11 Z"
+        android:pathData="M24,11.5 A12.5,12.5 0 1,0 24,36.5 A12.5,12.5 0 1,0 24,11.5 Z"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.8" />
-    <!-- Vertical meridian ellipse -->
+        android:strokeWidth="2.4" />
+    <!-- Slender diamond compass needle -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M24,11 C29,11 31,16.8 31,24 C31,31.2 29,37 24,37 C19,37 17,31.2 17,24 C17,16.8 19,11 24,11 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.2" />
-    <!-- Equator line -->
+        android:fillColor="#FFFFFF"
+        android:pathData="M29.8,18.2 L26.2,26.2 L18.2,29.8 L21.8,21.8 Z" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M11.5,24 L36.5,24"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.2" />
-    <!-- Latitude arcs -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M14,17.5 L34,17.5"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.8" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M14,30.5 L34,30.5"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.8" />
+        android:fillColor="#2563EB"
+        android:pathData="M24,22.2 A1.8,1.8 0 1,0 24,25.8 A1.8,1.8 0 1,0 24,22.2 Z" />
 </vector>

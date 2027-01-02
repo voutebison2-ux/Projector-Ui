@@ -2,9 +2,13 @@ package com.projector.launcher.ui
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.SystemClock
+import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -13,17 +17,21 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.projector.launcher.core.AppThemeMode
 import com.projector.launcher.core.DisplayPrefsStore
+import com.projector.launcher.core.InterfaceStyle
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.i18n.AppStrings
 import com.projector.launcher.core.i18n.PicStrings
 import com.projector.launcher.core.recs.Recommendation
+import kotlinx.coroutines.delay
 import com.projector.launcher.core.recs.RecommendationEngine
 import com.projector.launcher.core.recs.SeenGuess
 import com.projector.launcher.core.recs.StreamingService
@@ -47,6 +55,7 @@ class RecommendationsActivity : Activity() {
     private sealed interface Item
     private class Header(val text: String) : Item
     private object Guide : Item
+    private object EmptyFiltered : Item
     private class Card(
         val title: Title,
         val badge: String,
@@ -60,26 +69,42 @@ class RecommendationsActivity : Activity() {
     private lateinit var engine: RecommendationEngine
     private lateinit var strings: PicStrings
     private lateinit var pal: RecsPalette
+    private var isGlassStyle: Boolean = false
+    private var isLightTheme: Boolean = false
     private lateinit var heading: TextView
     private lateinit var status: TextView
     private lateinit var search: EditText
+    private lateinit var searchRow: View
     private lateinit var btnForYou: TextView
     private lateinit var btnLogWatched: TextView
     private lateinit var btnYourRatings: TextView
+    private lateinit var filterScroll: HorizontalScrollView
+    private lateinit var filterRow: LinearLayout
     private lateinit var grid: RecyclerView
     private val adapter = CardAdapter()
     private var mode = Mode.FOR_YOU
+    private var activeFilters = RecsFilterState()
     private var results: List<Title> = emptyList()
+    private var latestSeen: List<SeenGuess> = emptyList()
+    private var latestMatches: List<Recommendation> = emptyList()
     private var loading: Job? = null
+    private var searchDebounceJob: Job? = null
     private var dialog: RatingDialog? = null
     private var syncStarted = false
+    private lateinit var impressions: SeenImpressionTracker
+    private val shownSeenThisVisit = LinkedHashMap<String, Boolean>()
+    private val reactedThisVisit = HashSet<String>()
+    private var forYouEnteredAtMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = DisplayPrefsStore(this).load()
         strings = AppStrings.of(prefs.language)
         pal = RecsUi.palette(prefs.themeMode)
+        isLightTheme = prefs.themeMode == AppThemeMode.LIGHT
+        isGlassStyle = prefs.interfaceStyle == InterfaceStyle.LIQUID_GLASS
         engine = RecommendationEngine.get(this)
+        impressions = SeenImpressionTracker(this)
         val root = buildLayout()
         setContentView(root)
         ColorLayer.attach(root, uiScope, ColorManager.get(this))
@@ -98,13 +123,61 @@ class RecommendationsActivity : Activity() {
             setTextColor(pal.text)
             textSize = 15f
             isSingleLine = true
+            background = RecsUi.rounded(
+                if (isGlassStyle) {
+                    if (isLightTheme) Color.argb(200, 255, 255, 255) else Color.argb(120, 24, 34, 52)
+                } else pal.surface,
+                12f * d
+            )
+            setPadding(dp(14), dp(9), dp(14), dp(9))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            visibility = View.GONE
-            setOnEditorActionListener { _, _, _ ->
-                runSearch(text.toString())
-                true
+            setOnEditorActionListener { _, actionId, event ->
+                val isEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
+                    searchDebounceJob?.cancel()
+                    runSearch(text.toString())
+                    true
+                } else {
+                    false
+                }
             }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                ) {
+                    searchDebounceJob?.cancel()
+                    runSearch(text.toString())
+                    true
+                } else {
+                    false
+                }
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    if (mode != Mode.SEARCH) return
+                    val q = s?.toString().orEmpty().trim()
+                    searchDebounceJob?.cancel()
+                    if (q.length >= 2) {
+                        searchDebounceJob = uiScope.launch {
+                            delay(750L)
+                            runSearch(q)
+                        }
+                    }
+                }
+            })
+        }
+        val btnSearchSubmit = RecsUi.button(this, strings.search, primary = true) {
+            searchDebounceJob?.cancel()
+            runSearch(search.text.toString())
+        }
+        searchRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            addView(search, LinearLayout.LayoutParams(dp(420), WRAP_CONTENT).apply { marginEnd = dp(8) })
+            addView(btnSearchSubmit)
         }
         val back = RecsUi.button(this, "← ${strings.back}") { handleBack() }
         btnForYou = RecsUi.button(this, strings.recsForYou, primary = true) { show(Mode.FOR_YOU) }
@@ -121,6 +194,15 @@ class RecommendationsActivity : Activity() {
             addView(btnYourRatings, RecsUi.wrap(end = dp(8)))
             addView(connect)
         }
+        filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        filterScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            addView(filterRow)
+        }
         grid = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(context, COLUMNS).apply {
                 spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -134,19 +216,65 @@ class RecommendationsActivity : Activity() {
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(pal.bg)
+            if (isGlassStyle) {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    if (isLightTheme) {
+                        intArrayOf(Color.rgb(228, 237, 250), Color.rgb(245, 248, 252))
+                    } else {
+                        intArrayOf(Color.rgb(16, 28, 46), Color.rgb(10, 14, 22))
+                    }
+                )
+            } else {
+                setBackgroundColor(pal.bg)
+            }
             setPadding(dp(40), dp(24), dp(40), 0)
             addView(heading)
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
             addView(bar)
-            addView(search, LinearLayout.LayoutParams(dp(420), WRAP_CONTENT).apply { topMargin = dp(8) })
+            addView(filterScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+            addView(searchRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(10) })
             addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(6) })
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (mode == Mode.FOR_YOU) engine.update { it.returned(System.currentTimeMillis()) }
+        if (mode == Mode.FOR_YOU) {
+            if (forYouEnteredAtMs == 0L) forYouEnteredAtMs = SystemClock.elapsedRealtime()
+            engine.update { it.returned(System.currentTimeMillis()) }
+        }
+    }
+
+    override fun onStop() {
+        commitSeenImpressions()
+        super.onStop()
+    }
+
+    private fun commitSeenImpressions() {
+        if (forYouEnteredAtMs <= 0L) return
+        val dwellMs = SystemClock.elapsedRealtime() - forYouEnteredAtMs
+        forYouEnteredAtMs = 0L
+        if (dwellMs < SeenImpressionPolicy.MIN_DWELL_MS || shownSeenThisVisit.isEmpty()) {
+            shownSeenThisVisit.clear()
+            reactedThisVisit.clear()
+            return
+        }
+        val log = engine.log.value
+        val alreadyResolved = HashSet<String>(log.ratings.size + log.notSeen.size).apply {
+            log.ratings.forEach { add(it.title.id) }
+            addAll(log.notSeen)
+        }
+        val toDeny = impressions.recordIgnoredVisit(
+            shownInVisit = shownSeenThisVisit,
+            reactedIds = reactedThisVisit,
+            alreadyResolvedIds = alreadyResolved
+        )
+        shownSeenThisVisit.clear()
+        reactedThisVisit.clear()
+        if (toDeny.isNotEmpty()) {
+            engine.update { current -> toDeny.fold(current) { acc, id -> acc.deny(id) } }
+        }
     }
 
     private fun handleBack() {
@@ -187,15 +315,114 @@ class RecommendationsActivity : Activity() {
 
     private fun show(next: Mode) {
         mode = next
+        searchDebounceJob?.cancel()
         updateTabHighlight()
-        search.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
+        filterScroll.visibility = if (next == Mode.SEARCH) View.GONE else View.VISIBLE
+        searchRow.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
         if (next == Mode.SEARCH) {
             results = emptyList()
             search.setText("")
             search.requestFocus()
+        } else if (next == Mode.FOR_YOU && forYouEnteredAtMs == 0L) {
+            forYouEnteredAtMs = SystemClock.elapsedRealtime()
         }
+        renderFilterBar()
         adapter.submit(emptyList())
         refresh()
+    }
+
+    private fun renderFilterBar() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val lang = strings.language
+        val pool: List<Title> = when (mode) {
+            Mode.FOR_YOU -> (latestMatches.map { it.title } + latestSeen.map { it.title }).distinctBy { it.id }
+            Mode.RATED -> engine.log.value.ratings.map { it.title }
+            Mode.SEARCH -> emptyList()
+        }
+        filterRow.removeAllViews()
+
+        fun makePill(text: String, active: Boolean, onClick: () -> Unit): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            setTextColor(
+                android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                    intArrayOf(pal.onAccent, if (active) pal.onAccent else pal.text)
+                )
+            )
+            val radius = if (isGlassStyle) 999f * d else 12f * d
+            val normalBg = when {
+                active -> RecsUi.rounded(pal.accent, radius)
+                isGlassStyle -> GradientDrawable().apply {
+                    setColor(if (isLightTheme) Color.argb(185, 255, 255, 255) else Color.argb(115, 28, 38, 56))
+                    setStroke(
+                        (1f * d).toInt().coerceAtLeast(1),
+                        if (isLightTheme) Color.argb(180, 203, 213, 225) else Color.argb(68, 255, 255, 255)
+                    )
+                    cornerRadius = radius
+                }
+                else -> RecsUi.rounded(pal.surface, radius)
+            }
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), RecsUi.rounded(pal.accent, radius))
+                addState(intArrayOf(), normalBg)
+            }
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            isFocusable = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
+            setOnFocusChangeListener { v, focused -> FluidViewPhysics.springScale(v, if (focused) 1.05f else 1f) }
+            setOnClickListener {
+                FluidViewPhysics.kickEnergy(it, 0.7f)
+                onClick()
+            }
+        }
+
+        val allLabel = if (pool.isEmpty()) strings.filterAll else "${strings.filterAll} (${pool.size})"
+        filterRow.addView(makePill(allLabel, activeFilters.isAll) {
+            activeFilters = activeFilters.clear()
+            applyFiltersAndRender()
+        })
+
+        for (filter in RecsFilterHelper.visibleFilters(pool, activeFilters)) {
+            val label = RecsFilterHelper.label(filter, lang)
+            val pillText = if (pool.isEmpty()) {
+                label
+            } else {
+                val count = pool.count { RecsFilterHelper.matchesSingle(it, filter) }
+                "$label ($count)"
+            }
+            filterRow.addView(makePill(pillText, activeFilters.isActive(filter)) {
+                activeFilters = activeFilters.toggle(filter)
+                applyFiltersAndRender()
+            })
+        }
+    }
+
+    private fun applyFiltersAndRender() {
+        renderFilterBar()
+        val log = engine.log.value
+        when (mode) {
+            Mode.FOR_YOU -> adapter.submit(forYou(log, latestSeen, latestMatches))
+            Mode.RATED -> {
+                val rated = log.ratings
+                    .filter { RecsFilterHelper.matches(it.title, activeFilters) }
+                    .asReversed()
+                    .map {
+                        Card(it.title, AppStrings.verdictLabel(it.verdict.name, it.verdict.label, strings.language), kindOf(it.title))
+                    }
+                adapter.submit(
+                    when {
+                        rated.isNotEmpty() -> rated
+                        !activeFilters.isAll && log.ratings.isNotEmpty() -> listOf(EmptyFiltered)
+                        else -> listOf(Guide)
+                    }
+                )
+            }
+            Mode.SEARCH -> Unit
+        }
     }
 
     private fun refresh() {
@@ -214,7 +441,10 @@ class RecommendationsActivity : Activity() {
                 if (adapter.itemCount == 0) status.text = String.format(strings.recsLoading, apps)
                 loading = uiScope.launch {
                     val feed = engine.feed()
-                    adapter.submit(forYou(log, feed.seen, feed.matches))
+                    latestSeen = feed.seen
+                    latestMatches = feed.matches
+                    renderFilterBar()
+                    adapter.submit(forYou(log, latestSeen, latestMatches))
                     status.text = if (feed.matches.isEmpty()) "No titles could be loaded. Check the internet connection." else "$apps · $stage"
                     syncHistories()
                 }
@@ -232,10 +462,7 @@ class RecommendationsActivity : Activity() {
             Mode.RATED -> {
                 heading.text = strings.recsYourRatings
                 status.text = if (log.ratings.isEmpty()) strings.recsNothingRated else strings.recsSearchPrompt
-                val rated = log.ratings.asReversed().map {
-                    Card(it.title, AppStrings.verdictLabel(it.verdict.name, it.verdict.label, strings.language), kindOf(it.title))
-                }
-                adapter.submit(rated.ifEmpty { listOf(Guide) })
+                applyFiltersAndRender()
             }
         }
     }
@@ -247,7 +474,7 @@ class RecommendationsActivity : Activity() {
         val seenIds = HashSet<String>()
         val seenCards = mutableListOf<Card>()
         seen.forEach { s ->
-            if (seenCards.size < 12 && seenIds.add(s.title.id)) {
+            if (seenCards.size < 12 && RecsFilterHelper.matches(s.title, activeFilters) && seenIds.add(s.title.id)) {
                 val source = log.seen.firstOrNull { it.title.id == s.title.id }?.source
                 seenCards.add(
                     Card(
@@ -262,7 +489,12 @@ class RecommendationsActivity : Activity() {
         log.seen
             .sortedWith(compareByDescending<com.projector.launcher.core.recs.SeenTitle> { it.strength }.thenByDescending { it.at })
             .forEach { st ->
-                if (seenCards.size < 12 && !log.isRated(st.title.id) && st.title.id !in log.notSeen && seenIds.add(st.title.id)) {
+                if (seenCards.size < 12 &&
+                    RecsFilterHelper.matches(st.title, activeFilters) &&
+                    !log.isRated(st.title.id) &&
+                    st.title.id !in log.notSeen &&
+                    seenIds.add(st.title.id)
+                ) {
                     val pct = (st.strength * 100f).toInt().coerceIn(1, 99)
                     seenCards.add(
                         Card(
@@ -277,16 +509,16 @@ class RecommendationsActivity : Activity() {
 
         if (seenCards.isNotEmpty()) {
             val baseTitle = if (seen.any { it.fromEvidence }) strings.recsProbablyWatched else strings.recsHaveYouWatched
-            val scrollHint = if (seenCards.size > 4) "  ·  ${strings.recsScrollHint}" else ""
-            add(Header("$baseTitle$scrollHint"))
+            add(Header(baseTitle))
             add(Shelf("seen", seenCards))
         }
 
+        val filteredMatches = matches.filter { RecsFilterHelper.matches(it.title, activeFilters) }
+
         // "Because you liked <Title>" horizontal peeking shelves
-        val likedShelves = RecsSimilarityHelper.buildBecauseYouLikedShelves(log.ratings, matches)
+        val likedShelves = RecsSimilarityHelper.buildBecauseYouLikedShelves(log.ratings, filteredMatches)
         likedShelves.forEach { shelf ->
-            val scrollHint = if (shelf.items.size > 4) "  ·  ${strings.recsScrollHint}" else ""
-            add(Header("${strings.recsBecauseYouLiked} ${shelf.anchor.title.name}$scrollHint"))
+            add(Header("${strings.recsBecauseYouLiked} ${shelf.anchor.title.name}"))
             add(
                 Shelf(
                     id = "liked_${shelf.anchor.title.id}",
@@ -297,9 +529,9 @@ class RecommendationsActivity : Activity() {
             )
         }
 
-        if (matches.isNotEmpty()) {
+        if (filteredMatches.isNotEmpty()) {
             add(Header(strings.recsBestMatches))
-            matches.forEach { rec ->
+            filteredMatches.forEach { rec ->
                 val similar = RecsSimilarityHelper.findSimilarWatched(rec.title, log.ratings, max = 2)
                 val reasonNote = if (similar.isNotEmpty()) {
                     "${strings.recsBecauseYouLiked} ${similar.first().title.name}"
@@ -308,6 +540,8 @@ class RecommendationsActivity : Activity() {
                 }
                 add(Card(rec.title, "${rec.percent}% ${strings.recsMatchPct}", reasonNote, rec))
             }
+        } else if (!activeFilters.isAll && seenCards.isEmpty()) {
+            add(EmptyFiltered)
         }
     }
 
@@ -347,17 +581,31 @@ class RecommendationsActivity : Activity() {
     }
 
     private fun runSearch(query: String) {
-        if (query.isBlank()) return
-        status.text = "Searching…"
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        status.text = if (strings.language.code == "fr") "Recherche…" else "Searching…"
         loading?.cancel()
         loading = uiScope.launch {
-            results = withContext(Dispatchers.IO) { engine.catalog.search(query) }
-            refresh()
-            if (results.isEmpty()) status.text = "Nothing found for “$query”." else grid.post { grid.getChildAt(0)?.requestFocus() }
+            results = withContext(Dispatchers.IO) { engine.catalog.search(clean) }
+            val log = engine.log.value
+            val cards = results.map { t ->
+                val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
+                val badgeText = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
+                    ?: if (strings.language.code == "fr") "Noter" else "Rate"
+                Card(t, badgeText, kindOf(t))
+            }
+            adapter.submit(cards)
+            if (results.isEmpty()) {
+                status.text = "${strings.searchNoResults}: “$clean”"
+            } else {
+                status.text = "${results.size} · “$clean”"
+            }
         }
     }
 
     private fun openCard(card: Card) {
+        reactedThisVisit.add(card.title.id)
+        impressions.clear(card.title.id)
         if (card.recommendation != null) {
             showDialog(card.title, card)
             return
@@ -367,7 +615,13 @@ class RecommendationsActivity : Activity() {
 
     private fun showDialog(title: Title, card: Card) {
         if (isFinishing || dialog?.isShowing == true) return
-        dialog = RatingDialog(this, title, card.recommendation, seenPercent = card.seen?.percent).also { it.show() }
+        dialog = RatingDialog(
+            activity = this,
+            title = title,
+            recommendation = card.recommendation,
+            seenPercent = card.seen?.percent,
+            allMatches = latestMatches
+        ).also { it.show() }
     }
 
     override fun onDestroy() {
@@ -396,6 +650,7 @@ class RecommendationsActivity : Activity() {
             is Card -> item.title.id.drop(2).toLong() + if (item.seen != null) SEEN_IDS else 0L
             is Header -> -2L - item.text.hashCode().toLong().and(0xFFFFFFFFL)
             is Shelf -> -1_000_000L - item.id.hashCode().toLong().and(0xFFFFFL)
+            EmptyFiltered -> -3L
             Guide -> -1L
         }
 
@@ -405,6 +660,7 @@ class RecommendationsActivity : Activity() {
             is Card -> 0
             is Header -> 1
             is Shelf -> 3
+            EmptyFiltered -> 4
             Guide -> 2
         }
 
@@ -412,6 +668,7 @@ class RecommendationsActivity : Activity() {
             0 -> CardHolder(LinearLayout(parent.context))
             1 -> HeaderHolder(RecsUi.text(parent.context, "", 17f, pal.text, bold = true))
             3 -> ShelfHolder(RecyclerView(parent.context))
+            4 -> object : RecyclerView.ViewHolder(buildEmptyFiltered()) {}
             else -> object : RecyclerView.ViewHolder(buildGuide()) {}
         }
 
@@ -419,8 +676,8 @@ class RecommendationsActivity : Activity() {
             when (val item = items[position]) {
                 is Card -> (holder as CardHolder).bind(item)
                 is Header -> (holder as HeaderHolder).label.text = item.text
-                is Shelf -> (holder as ShelfHolder).bind(item.cards)
-                Guide -> Unit
+                is Shelf -> (holder as ShelfHolder).bind(item.id, item.cards)
+                EmptyFiltered, Guide -> Unit
             }
         }
 
@@ -444,25 +701,27 @@ class RecommendationsActivity : Activity() {
             rail.layoutManager = LinearLayoutManager(rail.context, LinearLayoutManager.HORIZONTAL, false)
             rail.adapter = shelfAdapter
             rail.clipToPadding = false
-            rail.isHorizontalFadingEdgeEnabled = true
-            rail.setFadingEdgeLength((36 * d).toInt())
+            // Clean half-card peek on the right edge with NO vertical dark fading-edge cut!
+            rail.isHorizontalFadingEdgeEnabled = false
             rail.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            rail.setPadding(0, (2 * d).toInt(), (28 * d).toInt(), (6 * d).toInt())
+            rail.setPadding(0, (2 * d).toInt(), 0, (6 * d).toInt())
         }
 
-        fun bind(cards: List<Card>) {
-            shelfAdapter.submit(cards)
+        fun bind(shelfId: String, cards: List<Card>) {
+            shelfAdapter.submit(shelfId, cards)
         }
 
         fun recycle() {
-            shelfAdapter.submit(emptyList())
+            shelfAdapter.submit("", emptyList())
         }
     }
 
     private inner class ShelfAdapter(private val cardWidthPx: Int) : RecyclerView.Adapter<CardHolder>() {
+        private var shelfId: String = ""
         private var cards: List<Card> = emptyList()
 
-        fun submit(next: List<Card>) {
+        fun submit(shelfId: String, next: List<Card>) {
+            this.shelfId = shelfId
             cards = next
             notifyDataSetChanged()
         }
@@ -474,7 +733,11 @@ class RecommendationsActivity : Activity() {
         }
 
         override fun onBindViewHolder(holder: CardHolder, position: Int) {
-            holder.bind(cards[position])
+            val card = cards[position]
+            if (shelfId == "seen") {
+                shownSeenThisVisit[card.title.id] = card.seen?.fromEvidence == true
+            }
+            holder.bind(card)
         }
 
         override fun onViewRecycled(holder: CardHolder) {
@@ -487,6 +750,28 @@ class RecommendationsActivity : Activity() {
             val d = label.resources.displayMetrics.density
             label.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
             label.setPadding((7 * d).toInt(), (14 * d).toInt(), 0, (4 * d).toInt())
+        }
+    }
+
+    private fun buildEmptyFiltered(): View {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val msg = if (strings.language.code == "fr") "Aucun titre ne correspond à ces filtres." else "No titles match these filters."
+        val btnText = if (strings.language.code == "fr") "Effacer les filtres" else "Clear filters"
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = RecsUi.rounded(if (isGlassStyle && !isLightTheme) Color.argb(120, 24, 34, 52) else pal.surface, 16 * d)
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(7), dp(14), dp(7), dp(6)) }
+            addView(RecsUi.text(context, msg, 15.5f, pal.text, bold = true))
+            addView(
+                RecsUi.button(context, btnText, primary = true) {
+                    activeFilters = activeFilters.clear()
+                    applyFiltersAndRender()
+                },
+                RecsUi.wrap(top = dp(12))
+            )
         }
     }
 

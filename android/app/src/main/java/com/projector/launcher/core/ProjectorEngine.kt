@@ -116,6 +116,7 @@ class ProjectorEngine(context: Context) {
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> lockScreen.markScreenOffOrPaused()
                 Intent.ACTION_TIME_TICK,
                 BluetoothAdapter.ACTION_STATE_CHANGED,
                 ACTION_VOLUME_CHANGED -> launcher.refreshStatusOnly()
@@ -351,6 +352,7 @@ class ProjectorEngine(context: Context) {
         listenersRegistered = true
 
         val sysFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_TIME_TICK)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(ACTION_VOLUME_CHANGED)

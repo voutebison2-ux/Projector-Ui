@@ -76,6 +76,14 @@ data class PicStrings(
     val appFiles: String,
     val appStorage: String,
     val appRemote: String,
+    val appRecs: String,
+    val searchNoResults: String,
+    val recsWatchInBrowser: String,
+    val recsSearchWeb: String,
+    val recsSimilarTitles: String,
+    val lockTimeoutTitle: String,
+    val lockTimeoutSubFmt: String,
+    val lockUnlockedReady: String,
     // Filters
     val filterAll: String,
     val filterPinned: String,
@@ -252,7 +260,28 @@ data class PicStrings(
     val browserHint: String,
     val browserReload: String,
     val browserNoBookmarks: String
-)
+) {
+    // v2.01 strings kept outside primary constructor to stay under the JVM 255-arg limit.
+    private val fr: Boolean get() = language == AppLanguage.FRENCH
+    val addWebsite: String get() = if (fr) "+ Site web" else "+ Website"
+    val addWebsiteTitle: String get() = if (fr) "Ajouter un site en appli" else "Add Website as App"
+    val websiteNameHint: String get() = if (fr) "Nom (optionnel, ex. YouTube)" else "Name (optional, e.g. YouTube)"
+    val websiteUrlHint: String get() = if (fr) "URL (ex. youtube.com)" else "URL (e.g. youtube.com)"
+    val websiteAddedFmt: String get() = if (fr) "%s ajouté aux Applis" else "Added %s to Apps"
+    val websiteRemovedFmt: String get() = if (fr) "%s supprimé" else "Removed %s"
+    val websiteInvalidUrl: String get() = if (fr) "Entrez une adresse web valide" else "Enter a valid website address"
+    val browserSaveAsApp: String get() = if (fr) "+ Appli" else "+ App"
+    val appOptPin: String get() = if (fr) "Épingler" else "Pin to Top"
+    val appOptUnpin: String get() = if (fr) "Désépingler" else "Unpin"
+    val appOptEditIcon: String get() = if (fr) "Modifier l'icône" else "Edit Icon"
+    val appOptAppInfo: String get() = if (fr) "Infos de l'appli" else "App Info"
+    val appOptUninstall: String get() = if (fr) "Désinstaller" else "Uninstall"
+    val appOptRemoveWebsite: String get() = if (fr) "Supprimer le site" else "Remove Website App"
+    val apkReceivedInstallingFmt: String get() = if (fr) "Installation de %s…" else "Installing %s…"
+    val apkInstallFailed: String get() = if (fr) "Impossible de lancer l'installeur APK (autorisez les sources inconnues)" else "Could not launch APK installer (allow Unknown Sources if prompted)"
+    val wifiAutoScanning: String get() = if (fr) "Scan Wi-Fi automatique…" else "Auto-scanning nearby Wi-Fi…"
+    val btAutoScanning: String get() = if (fr) "Scan Bluetooth automatique…" else "Auto-scanning nearby Bluetooth…"
+}
 
 object AppStrings {
 
@@ -271,7 +300,7 @@ object AppStrings {
         airplaySub = "Wireless phone screen cast",
         lockScreen = "Lock Screen",
         lockScreenSub = "Depth clock & media controls",
-        longPressToPin = "long-press to pin",
+        longPressToPin = "long-press for options",
         connected = "Connected",
         ready = "Ready",
         open = "Open",
@@ -317,6 +346,14 @@ object AppStrings {
         appFiles = "File Explorer",
         appStorage = "Storage",
         appRemote = "Phone Remote",
+        appRecs = "Recommendations",
+        searchNoResults = "No results",
+        recsWatchInBrowser = "Watch on %s (Web)",
+        recsSearchWeb = "Search in Browser",
+        recsSimilarTitles = "Similar titles",
+        lockTimeoutTitle = "Too many attempts",
+        lockTimeoutSubFmt = "Try again in %s",
+        lockUnlockedReady = "Unlocked — try again",
         filterAll = "All",
         filterPinned = "Pinned",
         filterStreaming = "Streaming",
@@ -502,7 +539,7 @@ object AppStrings {
         airplaySub = "Diffusion d'écran sans fil",
         lockScreen = "Écran verrouillé",
         lockScreenSub = "Horloge profondeur & média",
-        longPressToPin = "appui long pour épingler",
+        longPressToPin = "appui long pour options",
         connected = "Connecté",
         ready = "Prêt",
         open = "Ouvrir",
@@ -548,6 +585,14 @@ object AppStrings {
         appFiles = "Explorateur",
         appStorage = "Stockage",
         appRemote = "Télécommande",
+        appRecs = "Recommandations",
+        searchNoResults = "Aucun résultat",
+        recsWatchInBrowser = "Regarder sur %s (Web)",
+        recsSearchWeb = "Chercher sur le web",
+        recsSimilarTitles = "Titres similaires",
+        lockTimeoutTitle = "Trop d'essais",
+        lockTimeoutSubFmt = "Réessayez dans %s",
+        lockUnlockedReady = "Déverrouillé — réessayez",
         filterAll = "Tout",
         filterPinned = "Épinglées",
         filterStreaming = "Streaming",
@@ -765,6 +810,7 @@ object AppStrings {
     fun builtinLabel(packageName: String, fallback: String, lang: AppLanguage): String {
         val s = of(lang)
         return when (packageName) {
+            BuiltinApps.PKG_RECS -> s.appRecs
             BuiltinApps.PKG_BROWSER -> s.appBrowser
             BuiltinApps.PKG_GALLERY -> s.appGallery
             BuiltinApps.PKG_FILES -> s.appFiles

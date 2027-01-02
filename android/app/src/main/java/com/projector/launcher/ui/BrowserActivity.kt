@@ -32,6 +32,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.projector.launcher.core.DisplayPrefsStore
 import com.projector.launcher.core.browser.BrowserAddress
+import com.projector.launcher.core.browser.WebAppStore
+import com.projector.launcher.core.browser.WebAppUrl
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.i18n.AppStrings
 import com.projector.launcher.core.i18n.PicStrings
@@ -101,13 +103,35 @@ class BrowserActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             background = RecsUi.focusable(pal.surface, pal.surfaceFocus, dp(20).toFloat())
             setPadding(dp(18), dp(8), dp(18), dp(8))
-            setOnEditorActionListener { _, _, _ ->
-                BrowserAddress.resolve(text.toString())?.let(::open)
-                true
+            setOnEditorActionListener { _, actionId, event ->
+                val isEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH ||
+                    actionId == EditorInfo.IME_ACTION_DONE || isEnter
+                ) {
+                    submitAddress()
+                    true
+                } else {
+                    false
+                }
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                ) {
+                    submitAddress()
+                    true
+                } else {
+                    false
+                }
             }
             setOnFocusChangeListener { _, focused ->
                 if (focused) selectAll() else web?.url?.let { setText(it) }
             }
+        }
+        val goBtn = RecsUi.button(this, if (strings.language.code == "fr") "Aller" else "Go", primary = true) {
+            submitAddress()
+        }.apply {
+            setPadding(dp(14), dp(8), dp(14), dp(8))
         }
         bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -115,8 +139,10 @@ class BrowserActivity : Activity() {
             setPadding(dp(20), dp(7), dp(20), dp(7))
             addView(icon("←", strings.back) { if (!goBack()) finish() }, RecsUi.wrap(end = dp(6)))
             addView(icon("↻", strings.browserReload) { web?.reload() }, RecsUi.wrap(end = dp(10)))
-            addView(address, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(10) })
+            addView(address, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+            addView(goBtn, RecsUi.wrap(end = dp(10)))
             addView(icon(strings.navHome, strings.navHome) { showStart() }, RecsUi.wrap(end = dp(6)))
+            addView(icon(strings.browserSaveAsApp, strings.addWebsiteTitle) { saveCurrentPageAsApp() }, RecsUi.wrap(end = dp(6)))
             addView(icon(strings.close, strings.close) { finish() })
         }
         progress = View(this).apply {
@@ -216,6 +242,28 @@ class BrowserActivity : Activity() {
         firstTile.requestFocus()
     }
 
+    private fun submitAddress() {
+        val raw = address.text?.toString().orEmpty()
+        BrowserAddress.resolve(raw)?.let(::open)
+    }
+
+    private fun saveCurrentPageAsApp() {
+        val raw = web?.url?.takeIf { it.isNotBlank() } ?: address.text?.toString().orEmpty()
+        val url = WebAppUrl.normalizeUrl(raw)
+        if (url == null) {
+            RecsUi.toast(this, strings.websiteInvalidUrl)
+            return
+        }
+        val title = web?.title?.trim()?.takeIf { it.isNotEmpty() && it.length <= 28 }
+            ?: WebAppUrl.defaultNameFromUrl(url)
+        val entry = WebAppStore(this).add(title, url)
+        if (entry != null) {
+            RecsUi.toast(this, String.format(strings.websiteAddedFmt, entry.name))
+        } else {
+            RecsUi.toast(this, strings.websiteInvalidUrl)
+        }
+    }
+
     private fun open(url: String) {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(address.windowToken, 0)
         val view = web ?: createWeb()
@@ -262,6 +310,9 @@ class BrowserActivity : Activity() {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && !goBack()) finish()
             return true
+        }
+        if (address.hasFocus()) {
+            return super.dispatchKeyEvent(event)
         }
         val view = web
         if (view != null && fullscreen != null) {

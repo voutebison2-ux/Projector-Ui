@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
@@ -70,6 +71,7 @@ import com.projector.launcher.core.WallpaperMediaType
 import com.projector.launcher.core.WallpaperOption
 import com.projector.launcher.core.WifiNetworkItem
 import com.projector.launcher.core.audio.LiquidSoundEngine
+import com.projector.launcher.core.browser.WebAppUrl
 import com.projector.launcher.core.color.ColorManager
 import com.projector.launcher.core.color.ColorMath
 import com.projector.launcher.core.color.ColorService
@@ -186,6 +188,8 @@ class MainActivity : Activity() {
     private lateinit var txtSearchStatus: TextView
     private lateinit var txtSearchAppsHeader: TextView
     private lateinit var txtSearchShowsHeader: TextView
+    private lateinit var searchAppsScroll: View
+    private lateinit var searchShowsScroll: View
     private lateinit var searchAppsContainer: LinearLayout
     private lateinit var searchShowsContainer: LinearLayout
     private lateinit var storageOverlay: View
@@ -221,9 +225,15 @@ class MainActivity : Activity() {
     private lateinit var fileExplorerOverlay: View
     private lateinit var filesRootsRow: LinearLayout
     private lateinit var txtFilesPath: TextView
-    private lateinit var filesListContainer: LinearLayout
+    private lateinit var rvFiles: RecyclerView
+    private lateinit var fileTileAdapter: FileTileAdapter
     private var currentExplorerDir: File? = null
     private var currentExplorerRoot: File? = null
+    private lateinit var lockoutContainer: View
+    private lateinit var imgLockoutIcon: ImageView
+    private lateinit var txtLockoutTitle: TextView
+    private lateinit var txtLockoutCountdown: TextView
+    private var wasLockedOut = false
 
     private lateinit var galleryAdapter: GalleryAdapter
     private var galleryItems: List<GalleryItem> = emptyList()
@@ -345,6 +355,8 @@ class MainActivity : Activity() {
     private var currentTab: HomeTab = HomeTab.HOME
     private var currentSettingsCat: SettingsCategory = SettingsCategory.DISPLAY_LOCK
     private var lastLockStage: LockStage? = null
+    private var lastObservedFailedAttempts = 0
+    private var networkAutoScanJob: Job? = null
     private var parallaxX = 0f
     private var parallaxY = 0f
     private val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
@@ -377,6 +389,11 @@ class MainActivity : Activity() {
 
         engine = ProjectorEngine(this)
         engine.launcher.builtinAppLauncher = { pkg -> launchBuiltinApp(pkg) }
+        engine.launcher.webAppLauncher = { webApp ->
+            returningFromExternalApp = true
+            startActivity(BrowserActivity.intent(this, webApp.url))
+            true
+        }
         color = ColorManager.get(this)
         recommendations = RecommendationEngine.get(this)
         perfMonitor = RealtimePerfMonitor(this)
@@ -392,6 +409,12 @@ class MainActivity : Activity() {
                         showToast(strings.remoteConnectedToast)
                         hideWebRemoteOverlay(keepConnectedServer = true)
                     }
+                }
+            },
+            uploadDir = File(cacheDir, "updates"),
+            onApkUploaded = { file ->
+                runOnUiThread {
+                    if (!isDestroyed) installUploadedApk(file)
                 }
             }
         )
@@ -611,6 +634,8 @@ class MainActivity : Activity() {
         txtSearchStatus = findViewById(R.id.txtSearchStatus)
         txtSearchAppsHeader = findViewById(R.id.txtSearchAppsHeader)
         txtSearchShowsHeader = findViewById(R.id.txtSearchShowsHeader)
+        searchAppsScroll = findViewById(R.id.searchAppsScroll)
+        searchShowsScroll = findViewById(R.id.searchShowsScroll)
         searchAppsContainer = findViewById(R.id.searchAppsContainer)
         searchShowsContainer = findViewById(R.id.searchShowsContainer)
 
@@ -649,7 +674,11 @@ class MainActivity : Activity() {
         fileExplorerOverlay = findViewById(R.id.fileExplorerOverlay)
         filesRootsRow = findViewById(R.id.filesRootsRow)
         txtFilesPath = findViewById(R.id.txtFilesPath)
-        filesListContainer = findViewById(R.id.filesListContainer)
+        rvFiles = findViewById(R.id.rvFiles)
+        lockoutContainer = findViewById(R.id.lockoutContainer)
+        imgLockoutIcon = findViewById(R.id.imgLockoutIcon)
+        txtLockoutTitle = findViewById(R.id.txtLockoutTitle)
+        txtLockoutCountdown = findViewById(R.id.txtLockoutCountdown)
 
         wireV2Overlays()
 
@@ -978,7 +1007,8 @@ class MainActivity : Activity() {
         txtSearchShowsHeader.setTextColor(accentColor)
         txtHomeWeather.setTextColor(textColor)
 
-        listOf(searchOverlay, storageOverlay, galleryOverlay, fileExplorerOverlay, webRemoteOverlay, iconEditorOverlay, allShowsOverlay).forEach {
+        searchOverlay.setBackgroundColor(Color.TRANSPARENT)
+        listOf(storageOverlay, galleryOverlay, fileExplorerOverlay, webRemoteOverlay, iconEditorOverlay, allShowsOverlay).forEach {
             it.setBackgroundColor(overlayBg)
         }
         storageCard.background = RecsUi.rounded(cardBg, 14f * d)
@@ -1293,6 +1323,7 @@ class MainActivity : Activity() {
         super.onResume()
         engine.launcher.refresh()
         engine.lockMedia.refresh()
+        engine.lockScreen.checkSleepLockOnResume()
         engine.resetIdleTimer()
         resetIdleScreensaverTimer()
         refreshWeatherIfEnabled(force = false)
@@ -1327,9 +1358,12 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         perfMonitor.stop()
+        engine.lockScreen.markScreenOffOrPaused()
         engine.pauseIdleTimer()
         idleScreensaverJob?.cancel()
         lockoutCountdownJob?.cancel()
+        networkAutoScanJob?.cancel()
+        engine.networkBt.stopBtScan()
         screensaverView.stop()
         liquidDropHud.cancelAndHide()
         if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
@@ -1705,8 +1739,7 @@ class MainActivity : Activity() {
                 }
             },
             onLongClick = { entry ->
-                val pinned = engine.launcher.togglePin(entry.packageName)
-                showToast(if (pinned) "Pinned ${entry.label}" else "Unpinned ${entry.label}")
+                showAppOptionsDialog(entry)
             }
         )
 
@@ -1729,8 +1762,7 @@ class MainActivity : Activity() {
                 }
             },
             onLongClick = { entry ->
-                val pinned = engine.launcher.togglePin(entry.packageName)
-                showToast(if (pinned) "Pinned ${entry.label}" else "Unpinned ${entry.label}")
+                showAppOptionsDialog(entry)
             }
         )
 
@@ -1818,6 +1850,7 @@ class MainActivity : Activity() {
         } else if (selected == HomeTab.APPS) {
             renderAppsFilterBar(latestAllApps)
         }
+        updateNetworkAutoScan()
         if (selected == HomeTab.HOME &&
             !isCleanMatte() &&
             engine.lockScreen.state.value.stage == LockStage.UNLOCKED &&
@@ -1841,6 +1874,33 @@ class MainActivity : Activity() {
             engine.networkBt.refreshBluetooth()
         }
         renderSettingsCategory()
+        updateNetworkAutoScan()
+    }
+
+    private fun updateNetworkAutoScan() {
+        networkAutoScanJob?.cancel()
+        networkAutoScanJob = null
+        if (currentTab == HomeTab.SETTINGS && currentSettingsCat == SettingsCategory.WIFI) {
+            requestNetworkBtPermissionsIfNeeded()
+            engine.networkBt.autoScanWifiIfDue()
+            networkAutoScanJob = uiScope.launch {
+                while (isActive && isSettingsShowing(SettingsCategory.WIFI)) {
+                    delay(18_000L)
+                    engine.networkBt.autoScanWifiIfDue()
+                }
+            }
+        } else if (currentTab == HomeTab.SETTINGS && currentSettingsCat == SettingsCategory.BLUETOOTH) {
+            requestNetworkBtPermissionsIfNeeded()
+            engine.networkBt.autoScanBtIfDue()
+            networkAutoScanJob = uiScope.launch {
+                while (isActive && isSettingsShowing(SettingsCategory.BLUETOOTH)) {
+                    delay(18_000L)
+                    engine.networkBt.autoScanBtIfDue()
+                }
+            }
+        } else {
+            engine.networkBt.stopBtScan()
+        }
     }
 
     private fun isSettingsShowing(cat: SettingsCategory): Boolean =
@@ -2166,10 +2226,10 @@ class MainActivity : Activity() {
             }
 
             SettingsCategory.WIFI -> {
-                txtSettingsTitle.text = "Wi-Fi"
+                txtSettingsTitle.text = strings.wifiTitle
                 txtSettingsSubtitle.text = engine.networkBt.wifiSummary.value
                 settingsRowsContainer.addView(
-                    createSettingRow("Scan Nearby Networks", "Refresh Wi-Fi list directly inside PIC", "Scan") {
+                    createSettingRow(strings.wifiScan, strings.wifiScanSub, strings.scan) {
                         requestNetworkBtPermissionsIfNeeded()
                         showToast(engine.networkBt.scanWifi())
                         renderSettingsCategory()
@@ -2178,12 +2238,12 @@ class MainActivity : Activity() {
                 val items = engine.networkBt.wifiNetworks.value
                 if (items.isEmpty()) {
                     settingsRowsContainer.addView(
-                        createSettingRow("No Wi-Fi networks yet", "Tap Scan Nearby Networks above (location permission may be needed)", "Empty") {}
+                        createSettingRow(strings.wifiNone, strings.wifiAutoScanning, strings.empty) {}
                     )
                 } else {
                     for (item in items) {
                         val badge = when {
-                            item.connected -> "Connected"
+                            item.connected -> strings.connected
                             item.secured -> "${item.levelPercent}% · Locked"
                             else -> "${item.levelPercent}%"
                         }
@@ -2204,16 +2264,16 @@ class MainActivity : Activity() {
             }
 
             SettingsCategory.BLUETOOTH -> {
-                txtSettingsTitle.text = "Bluetooth"
+                txtSettingsTitle.text = strings.btTitle
                 txtSettingsSubtitle.text = engine.networkBt.btStatus.value
                 val trustedAddr = engine.proximity.state.value.trustedAddress
                 settingsRowsContainer.addView(
-                    createSettingRow("Toggle Bluetooth Radio", "May be restricted on Android 13+ emulators", "Toggle") {
+                    createSettingRow(strings.btToggle, "May be restricted on Android 13+ emulators", strings.toggle) {
                         showToast(engine.networkBt.toggleBluetooth())
                     }
                 )
                 settingsRowsContainer.addView(
-                    createSettingRow("Scan Nearby Devices", "Discover remotes, speakers & phones for proximity unlock", "Scan") {
+                    createSettingRow(strings.btScan, "Discover remotes, speakers & phones for proximity unlock", strings.scan) {
                         requestNetworkBtPermissionsIfNeeded()
                         showToast(engine.networkBt.startBtScan())
                         renderSettingsCategory()
@@ -2222,18 +2282,18 @@ class MainActivity : Activity() {
                 val devices = engine.networkBt.btDevices.value
                 if (devices.isEmpty()) {
                     settingsRowsContainer.addView(
-                        createSettingRow("No Bluetooth devices found", "Tap Scan Nearby Devices or pair on real projector hardware", "Empty") {}
+                        createSettingRow(strings.btNone, strings.btAutoScanning, strings.empty) {}
                     )
                 } else {
                     for (device in devices) {
                         val isTrusted = device.address.equals(trustedAddr, ignoreCase = true)
                         settingsRowsContainer.addView(
-                            createSettingRow(device.name, "${device.typeLabel} · ${device.address} (tap to pair)", if (isTrusted) "Trusted" else "Pair") {
+                            createSettingRow(device.name, "${device.typeLabel} · ${device.address} (tap to pair)", if (isTrusted) strings.trusted else strings.pair) {
                                 showToast(engine.networkBt.pairDevice(device.address))
                             }
                         )
                         settingsRowsContainer.addView(
-                            createSettingRow("  Use ${device.name} for Proximity Unlock", "Auto-unlock projector when this phone is close", if (isTrusted) "Clear" else "Trust") {
+                            createSettingRow("  Use ${device.name} for Proximity Unlock", "Auto-unlock projector when this phone is close", if (isTrusted) strings.clear else strings.trust) {
                                 if (isTrusted) {
                                     engine.proximity.setTrustedDevice(null, null)
                                     showToast("Cleared trusted phone")
@@ -2617,6 +2677,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Keep", null)
             .setPositiveButton("Delete") { _, _ ->
                 recommendations.deleteAll()
+                SeenImpressionTracker(this).clearAll()
                 PicWebView.deleteAllData(this)
                 renderSettingsCategory()
                 showToast("All taste data deleted")
@@ -3090,12 +3151,151 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showIconEditorOverlay() {
+    private fun showIconEditorOverlay(preselectPackage: String? = null) {
         renderIconEditorList()
+        if (preselectPackage != null) {
+            val target = latestAllApps.firstOrNull { it.packageName == preselectPackage }
+            if (target != null) {
+                editingIconPackage = target.packageName
+                editingIconLabel = target.label
+                txtSelectedIconApp.text = "Editing: ${target.label}"
+                iconEditorActionsBar.visibility = View.VISIBLE
+            }
+        }
         iconEditorOverlay.alpha = 0f
         iconEditorOverlay.visibility = View.VISIBLE
         iconEditorOverlay.animate().alpha(1f).setDuration(220).start()
-        findViewById<View>(R.id.btnCloseIconEditor).requestFocus()
+        if (preselectPackage != null && iconEditorActionsBar.visibility == View.VISIBLE) {
+            findViewById<View>(R.id.btnIconConvertBw).requestFocus()
+        } else {
+            findViewById<View>(R.id.btnCloseIconEditor).requestFocus()
+        }
+    }
+
+    private fun showAppOptionsDialog(entry: AppEntry) {
+        soundEngine.playClick()
+        val displayLabel = AppStrings.builtinLabel(entry.packageName, entry.label, strings.language)
+        val options = mutableListOf<Pair<String, () -> Unit>>()
+        options.add((if (entry.isPinned) strings.appOptUnpin else strings.appOptPin) to {
+            val pinned = engine.launcher.togglePin(entry.packageName)
+            showToast(if (pinned) "Pinned $displayLabel" else "Unpinned $displayLabel")
+        })
+        options.add(strings.appOptEditIcon to {
+            showIconEditorOverlay(preselectPackage = entry.packageName)
+        })
+        if (WebAppUrl.isWebApp(entry.packageName)) {
+            options.add(strings.appOptRemoveWebsite to {
+                if (engine.launcher.removeWebApp(entry.packageName)) {
+                    showToast(String.format(strings.websiteRemovedFmt, displayLabel))
+                }
+            })
+        } else if (!BuiltinApps.isBuiltin(entry.packageName)) {
+            options.add(strings.appOptAppInfo to {
+                openAppInfoSettings(entry.packageName, displayLabel)
+            })
+            options.add(strings.appOptUninstall to {
+                launchUninstallPackage(entry.packageName, displayLabel)
+            })
+        }
+        val labels = options.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(displayLabel)
+            .setItems(labels) { _, which -> options.getOrNull(which)?.second?.invoke() }
+            .setNegativeButton(strings.close, null)
+            .show()
+    }
+
+    private fun openAppInfoSettings(packageName: String, label: String) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            returningFromExternalApp = true
+            startActivity(intent)
+        } catch (_: Exception) {
+            showToast("Unable to open App Info for $label")
+        }
+    }
+
+    private fun launchUninstallPackage(packageName: String, label: String) {
+        try {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            returningFromExternalApp = true
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            openAppInfoSettings(packageName, label)
+        } catch (_: Exception) {
+            openAppInfoSettings(packageName, label)
+        }
+    }
+
+    private fun showAddWebsiteDialog() {
+        soundEngine.playClick()
+        val d = resources.displayMetrics.density
+        val pad = (18 * d).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val nameInput = EditText(this).apply {
+            hint = strings.websiteNameHint
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val urlInput = EditText(this).apply {
+            hint = strings.websiteUrlHint
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        box.addView(nameInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = (10 * d).toInt()
+        })
+        box.addView(urlInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        AlertDialog.Builder(this)
+            .setTitle(strings.addWebsiteTitle)
+            .setView(box)
+            .setPositiveButton(strings.apply) { _, _ ->
+                val rawUrl = urlInput.text?.toString().orEmpty()
+                val rawName = nameInput.text?.toString().orEmpty()
+                val added = engine.launcher.addWebApp(rawName, rawUrl)
+                if (added != null) {
+                    soundEngine.playClick()
+                    showToast(String.format(strings.websiteAddedFmt, added.name))
+                } else {
+                    soundEngine.playError()
+                    showToast(strings.websiteInvalidUrl)
+                }
+            }
+            .setNegativeButton(strings.close, null)
+            .show()
+    }
+
+    private fun installUploadedApk(apkFile: File) {
+        soundEngine.playClick()
+        showToast(String.format(strings.apkReceivedInstallingFmt, apkFile.name))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            try {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                returningFromExternalApp = true
+                startActivity(permIntent)
+            } catch (_: Exception) {
+            }
+            showToast(strings.apkInstallFailed)
+            return
+        }
+        val launched = engine.updater.installUpdate(apkFile)
+        if (launched) {
+            returningFromExternalApp = true
+        } else {
+            soundEngine.playError()
+            showToast(strings.apkInstallFailed)
+        }
     }
 
     private fun hideIconEditorOverlay() {
@@ -3427,6 +3627,43 @@ class MainActivity : Activity() {
             appsFilterRow.addView(pill)
         }
 
+        // "+ Website" action pill right alongside category filters
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val matte = isCleanMatte()
+        val addWebPill = TextView(this).apply {
+            text = strings.addWebsite
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (matte) Color.rgb(8, 17, 14) else if (isLight) Color.rgb(15, 23, 42) else Color.rgb(142, 225, 198))
+            if (matte) {
+                background = RecsUi.focusable(
+                    normal = if (isLight) Color.rgb(218, 234, 229) else Color.rgb(34, 52, 48),
+                    focused = RecsUi.ACCENT,
+                    radius = 12f * d
+                )
+            } else {
+                setBackgroundResource(if (isLight) R.drawable.settings_row_bg_light else R.drawable.settings_row_bg)
+            }
+            isClickable = true
+            isFocusable = true
+            gravity = Gravity.CENTER
+            setPadding((14 * d).toInt(), (7 * d).toInt(), (14 * d).toInt(), (7 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = (8 * d).toInt()
+            }
+            setOnFocusChangeListener { v, focused ->
+                FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+            }
+            setOnClickListener { v ->
+                FluidViewPhysics.kickEnergy(v, 0.7f)
+                showAddWebsiteDialog()
+            }
+        }
+        appsFilterRow.addView(addWebPill)
+
         val filtered = filterApps(apps, activeAppFilter)
         val activeLabel = when (activeAppFilter) {
             AppFilter.ALL -> strings.filterAll
@@ -3695,6 +3932,11 @@ class MainActivity : Activity() {
         val prev = lastLockStage
         lastLockStage = lockState.stage
 
+        if (lockState.failedAttempts > lastObservedFailedAttempts) {
+            soundEngine.playError()
+        }
+        lastObservedFailedAttempts = lockState.failedAttempts
+
         when (lockState.stage) {
             LockStage.CLOCK -> {
                 lockoutCountdownJob?.cancel()
@@ -3744,35 +3986,81 @@ class MainActivity : Activity() {
                     }
                 }
                 if (lockState.isLockedOut) {
-                    pinKeypadContainer.alpha = 0.38f
-                    patternDotsContainer.alpha = 0.38f
-                    txtPinHint.text = String.format(
-                        strings.lockTooManyAttemptsFmt,
+                    wasLockedOut = true
+                    glassPinDisplay.visibility = View.GONE
+                    pinKeypadContainer.visibility = View.GONE
+                    patternDotsContainer.visibility = View.GONE
+                    glassSwitchChallenge.visibility = View.GONE
+                    txtPinHint.visibility = View.GONE
+                    imgLockoutIcon.setImageResource(R.drawable.ic_lock_closed)
+                    imgLockoutIcon.setColorFilter(if (engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT) Color.rgb(15, 23, 42) else Color.WHITE)
+                    txtLockoutTitle.text = strings.lockTimeoutTitle
+                    txtLockoutTitle.setTextColor(if (engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT) Color.rgb(15, 23, 42) else Color.WHITE)
+                    txtLockoutCountdown.text = String.format(
+                        strings.lockTimeoutSubFmt,
                         LockoutPolicy.formatCountdown(lockState.lockoutRemainingSeconds)
                     )
-                    txtPinHint.setTextColor(Color.rgb(252, 211, 77))
-                    txtPinHint.visibility = View.VISIBLE
+                    lockoutContainer.alpha = 1f
+                    lockoutContainer.scaleX = 1f
+                    lockoutContainer.scaleY = 1f
+                    lockoutContainer.visibility = View.VISIBLE
                     startLockoutCountdownLoop()
                 } else {
                     lockoutCountdownJob?.cancel()
-                    pinKeypadContainer.alpha = 1f
-                    patternDotsContainer.alpha = 1f
-                    val err = lockState.errorMessage
-                    if (err != null) {
-                        val left = LockoutPolicy.attemptsRemainingBeforeLockout(lockState.failedAttempts)
-                        val base = if (err.startsWith("Wrong PIN")) strings.lockWrongPin else err
-                        val suffix = when {
-                            lockState.failedAttempts >= 3 && left == 1 -> " · ${strings.lockAttemptLeftOne}"
-                            lockState.failedAttempts >= 3 && left > 1 -> " · ${String.format(strings.lockAttemptsLeftFmt, left)}"
-                            else -> ""
-                        }
-                        txtPinHint.text = "$base$suffix"
-                        txtPinHint.visibility = View.VISIBLE
+                    if (wasLockedOut) {
+                        wasLockedOut = false
+                        soundEngine.playUnlock()
+                        imgLockoutIcon.setImageResource(R.drawable.ic_lock_open)
+                        imgLockoutIcon.setColorFilter(Color.rgb(142, 225, 198))
+                        txtLockoutTitle.text = strings.lockUnlockedReady
+                        txtLockoutCountdown.text = ""
+                        lockoutContainer.visibility = View.VISIBLE
+                        lockoutContainer.animate()
+                            .scaleX(1.22f)
+                            .scaleY(1.22f)
+                            .setDuration(260L)
+                            .withEndAction {
+                                lockoutContainer.animate()
+                                    .alpha(0f)
+                                    .scaleX(0.95f)
+                                    .scaleY(0.95f)
+                                    .setDuration(240L)
+                                    .withEndAction {
+                                        lockoutContainer.visibility = View.GONE
+                                        lockoutContainer.alpha = 1f
+                                        lockoutContainer.scaleX = 1f
+                                        lockoutContainer.scaleY = 1f
+                                        glassPinDisplay.visibility = View.VISIBLE
+                                        glassSwitchChallenge.visibility = View.VISIBLE
+                                        pinKeypadContainer.visibility = if (isDots) View.GONE else View.VISIBLE
+                                        patternDotsContainer.visibility = if (isDots) View.VISIBLE else View.GONE
+                                    }
+                                    .start()
+                            }
+                            .start()
                     } else {
-                        txtPinHint.text = ""
-                        txtPinHint.visibility = View.GONE
+                        lockoutContainer.visibility = View.GONE
+                        glassPinDisplay.visibility = View.VISIBLE
+                        glassSwitchChallenge.visibility = View.VISIBLE
+                        pinKeypadContainer.alpha = 1f
+                        patternDotsContainer.alpha = 1f
+                        val err = lockState.errorMessage
+                        if (err != null) {
+                            val left = LockoutPolicy.attemptsRemainingBeforeLockout(lockState.failedAttempts)
+                            val base = if (err.startsWith("Wrong PIN")) strings.lockWrongPin else err
+                            val suffix = when {
+                                lockState.failedAttempts >= 3 && left == 1 -> " · ${strings.lockAttemptLeftOne}"
+                                lockState.failedAttempts >= 3 && left > 1 -> " · ${String.format(strings.lockAttemptsLeftFmt, left)}"
+                                else -> ""
+                            }
+                            txtPinHint.text = "$base$suffix"
+                            txtPinHint.visibility = View.VISIBLE
+                        } else {
+                            txtPinHint.text = ""
+                            txtPinHint.visibility = View.GONE
+                        }
+                        txtPinHint.setTextColor(Color.rgb(252, 165, 165))
                     }
-                    txtPinHint.setTextColor(Color.rgb(252, 165, 165))
                 }
 
                 if (prev == LockStage.CLOCK || prev == null) {
@@ -3851,6 +4139,8 @@ class MainActivity : Activity() {
         searchJob?.cancel()
         idleScreensaverJob?.cancel()
         lockoutCountdownJob?.cancel()
+        networkAutoScanJob?.cancel()
+        engine.networkBt.stopBtScan()
         screensaverView.stop()
         liquidDropHud.cancelAndHide()
         if (WebRemoteProtocol.shouldAutoStopOnUiClose(webRemoteServer.isRunning, webRemoteServer.hasConnectedPhone)) {
@@ -3936,6 +4226,11 @@ class MainActivity : Activity() {
                     txtSearchEmptyCenter.text = strings.search
                     txtSearchEmptyCenter.visibility = View.VISIBLE
                     searchResultsScroll.visibility = View.GONE
+                    txtSearchStatus.visibility = View.GONE
+                    txtSearchAppsHeader.visibility = View.GONE
+                    searchAppsScroll.visibility = View.GONE
+                    txtSearchShowsHeader.visibility = View.GONE
+                    searchShowsScroll.visibility = View.GONE
                     searchAppsContainer.removeAllViews()
                     searchShowsContainer.removeAllViews()
                 } else {
@@ -3999,7 +4294,14 @@ class MainActivity : Activity() {
             }
         }
 
-        // Built-in File Explorer
+        // Built-in File Explorer (tile grid)
+        fileTileAdapter = FileTileAdapter(
+            isLightProvider = { engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT },
+            isMatteProvider = { isCleanMatte() },
+            onClick = { entry -> onExplorerEntryClicked(entry) }
+        )
+        rvFiles.layoutManager = GridLayoutManager(this, 4)
+        rvFiles.adapter = fileTileAdapter
         findViewById<View>(R.id.btnCloseFiles).setOnClickListener { hideFileExplorerOverlay() }
         findViewById<View>(R.id.btnFilesUp).setOnClickListener { navigateExplorerUp() }
         findViewById<View>(R.id.btnFilesStorage).setOnClickListener {
@@ -4096,6 +4398,7 @@ class MainActivity : Activity() {
         searchOverlay.alpha = 0f
         searchOverlay.visibility = View.VISIBLE
         searchOverlay.animate().alpha(1f).setDuration(180).start()
+        panes[currentTab]?.animate()?.alpha(0.14f)?.setDuration(180)?.start()
 
         etUniversalSearch.setText(prefill)
         etUniversalSearch.setSelection(prefill.length)
@@ -4103,6 +4406,11 @@ class MainActivity : Activity() {
             txtSearchEmptyCenter.text = strings.search
             txtSearchEmptyCenter.visibility = View.VISIBLE
             searchResultsScroll.visibility = View.GONE
+            txtSearchStatus.visibility = View.GONE
+            txtSearchAppsHeader.visibility = View.GONE
+            searchAppsScroll.visibility = View.GONE
+            txtSearchShowsHeader.visibility = View.GONE
+            searchShowsScroll.visibility = View.GONE
             searchAppsContainer.removeAllViews()
             searchShowsContainer.removeAllViews()
         } else {
@@ -4125,6 +4433,7 @@ class MainActivity : Activity() {
         homeHeaderRow.visibility = View.VISIBLE
         homeHeaderRow.alpha = 0f
         homeHeaderRow.animate().alpha(1f).setDuration(180).start()
+        panes[currentTab]?.animate()?.alpha(1f)?.setDuration(180)?.start()
         searchOverlay.animate().alpha(0f).setDuration(160).withEndAction {
             searchOverlay.visibility = View.GONE
             btnSearchBubble.requestFocus()
@@ -4140,12 +4449,12 @@ class MainActivity : Activity() {
         }
         txtSearchEmptyCenter.visibility = View.GONE
         searchResultsScroll.visibility = View.VISIBLE
-        renderLocalSearchApps(q)
+        val hasApps = renderLocalSearchApps(q)
         searchJob?.cancel()
-        searchJob = uiScope.launch { performShowSearch(q) }
+        searchJob = uiScope.launch { performShowSearch(q, hasApps) }
     }
 
-    private fun renderLocalSearchApps(query: String) {
+    private fun renderLocalSearchApps(query: String): Boolean {
         searchAppsContainer.removeAllViews()
         val q = query.trim().lowercase(Locale.ROOT)
         val matches = latestAllApps.filter {
@@ -4153,42 +4462,171 @@ class MainActivity : Activity() {
             localized.lowercase(Locale.ROOT).contains(q) ||
                 it.label.lowercase(Locale.ROOT).contains(q) ||
                 it.packageName.lowercase(Locale.ROOT).contains(q)
-        }.take(10)
+        }.take(12)
+
         if (matches.isEmpty()) {
-            searchAppsContainer.addView(createSettingRow(strings.noMatchingApps, strings.tryAnotherKeyword, "") {})
-            return
+            txtSearchAppsHeader.visibility = View.GONE
+            searchAppsScroll.visibility = View.GONE
+            return false
         }
+
+        txtSearchAppsHeader.visibility = View.VISIBLE
+        searchAppsScroll.visibility = View.VISIBLE
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val matte = isCleanMatte()
+        val prefs = engine.displayPrefs.value
+
         for (app in matches) {
-            val label = AppStrings.builtinLabel(app.packageName, app.label, strings.language)
-            searchAppsContainer.addView(createSettingRow(label, app.packageName, strings.open) {
+            val card = LayoutInflater.from(this).inflate(R.layout.item_home_app_card, searchAppsContainer, false)
+            card.layoutParams = LinearLayout.LayoutParams((148 * d).toInt(), (92 * d).toInt()).apply {
+                marginEnd = (12 * d).toInt()
+            }
+            val radiusPx = 16f * d
+            card.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                }
+            }
+            card.clipToOutline = true
+
+            val tintBg = card.findViewById<View>(R.id.appCardTintBg)
+            val imgBanner = card.findViewById<ImageView>(R.id.imgAppBanner)
+            val imgIcon = card.findViewById<ImageView>(R.id.imgAppIcon)
+            val txtLabel = card.findViewById<TextView>(R.id.txtAppLabel)
+            val scrim = txtLabel.parent as? View
+
+            txtLabel.text = AppStrings.builtinLabel(app.packageName, app.label, strings.language)
+            val visual = engine.launcher.getAppVisual(app.packageName, prefs.iconStyle, isLight)
+            if (visual.isBanner && visual.drawable != null) {
+                imgBanner.setImageDrawable(visual.drawable)
+                imgBanner.visibility = View.VISIBLE
+                imgIcon.visibility = View.GONE
+                tintBg.visibility = View.GONE
+                scrim?.setBackgroundResource(R.drawable.app_card_label_scrim)
+                txtLabel.setTextColor(Color.WHITE)
+            } else {
+                imgBanner.visibility = View.GONE
+                tintBg.visibility = View.VISIBLE
+                tintBg.setBackgroundColor(
+                    when {
+                        matte && isLight -> Color.WHITE
+                        matte -> Color.rgb(35, 41, 54)
+                        else -> visual.dominantColor
+                    }
+                )
+                if (isLight) {
+                    scrim?.setBackgroundColor(Color.TRANSPARENT)
+                    txtLabel.setTextColor(Color.rgb(15, 23, 42))
+                    txtLabel.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                } else {
+                    scrim?.setBackgroundResource(R.drawable.app_card_label_scrim)
+                    txtLabel.setTextColor(Color.WHITE)
+                }
+                imgIcon.setImageDrawable(visual.drawable)
+                imgIcon.visibility = if (visual.drawable != null) View.VISIBLE else View.INVISIBLE
+            }
+            card.setOnFocusChangeListener { v, focused ->
+                if (focused) soundEngine.playFocus()
+                FluidViewPhysics.springScale(v, if (focused) 1.07f else 1.0f)
+            }
+            card.setOnClickListener {
+                soundEngine.playClick()
                 hideSearchOverlay()
                 if (engine.launcher.launchApp(app.packageName) && !BuiltinApps.isBuiltin(app.packageName)) {
                     returningFromExternalApp = true
                 }
-            })
+            }
+            searchAppsContainer.addView(card)
         }
+        return true
     }
 
-    private suspend fun performShowSearch(query: String) {
+    private suspend fun performShowSearch(query: String, hasApps: Boolean) {
         txtSearchStatus.text = strings.searchingShows
+        txtSearchStatus.visibility = View.VISIBLE
         val shows = engine.seriesArtwork.searchShows(query, limit = 8)
         if (isDestroyed || searchOverlay.visibility != View.VISIBLE) return
         searchShowsContainer.removeAllViews()
+
         if (shows.isEmpty()) {
-            txtSearchStatus.text = strings.noShowsFound
-            searchShowsContainer.addView(createSettingRow(strings.noShowsFound, strings.checkConnectionOrTitle, "") {})
+            txtSearchShowsHeader.visibility = View.GONE
+            searchShowsScroll.visibility = View.GONE
+            if (!hasApps) {
+                txtSearchStatus.text = strings.searchNoResults
+                txtSearchStatus.visibility = View.VISIBLE
+            } else {
+                txtSearchStatus.visibility = View.GONE
+            }
             return
         }
-        txtSearchStatus.text = String.format(strings.foundShowsFmt, shows.size)
+
+        txtSearchStatus.visibility = View.GONE
+        txtSearchShowsHeader.visibility = View.VISIBLE
+        searchShowsScroll.visibility = View.VISIBLE
+        val d = resources.displayMetrics.density
+        val isLight = engine.displayPrefs.value.themeMode == AppThemeMode.LIGHT
+        val cardBg = if (isLight) Color.WHITE else Color.rgb(24, 30, 40)
+        val textColor = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+        val mutedColor = if (isLight) Color.rgb(71, 85, 105) else Color.rgb(184, 192, 208)
+
         for (show in shows) {
-            val sub = listOfNotNull(show.year, show.genres.takeIf { it.isNotBlank() }).joinToString(" · ")
-                .ifBlank { "TV Series" }
-            val badge = show.rating?.let { "★ $it" } ?: "Info"
-            searchShowsContainer.addView(createSettingRow(show.showName, sub, badge) {
-                hideSearchOverlay()
-                recommendations.onOpened(show.showName)
-                showToast(show.showName)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                isClickable = true
+                isFocusable = true
+                background = RecsUi.rounded(cardBg, 14f * d)
+                layoutParams = LinearLayout.LayoutParams((138 * d).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = (12 * d).toInt()
+                }
+                setPadding((6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (8 * d).toInt())
+                setOnFocusChangeListener { v, focused ->
+                    if (focused) soundEngine.playFocus()
+                    FluidViewPhysics.springScale(v, if (focused) 1.06f else 1.0f)
+                }
+                setOnClickListener {
+                    soundEngine.playClick()
+                    hideSearchOverlay()
+                    recommendations.onOpened(show.showName)
+                    returningFromExternalApp = true
+                    startActivity(BrowserActivity.intent(this@MainActivity, com.projector.launcher.core.browser.BrowserAddress.resolve(show.showName)))
+                }
+            }
+            val poster = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = RecsUi.rounded(if (isLight) Color.rgb(226, 232, 240) else Color.rgb(35, 41, 54), 10f * d)
+                clipToOutline = true
+            }
+            card.addView(poster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (186 * d).toInt()).apply {
+                bottomMargin = (6 * d).toInt()
             })
+            card.addView(TextView(this).apply {
+                text = show.showName
+                setTextColor(textColor)
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            val sub = listOfNotNull(show.year, show.rating?.let { "★ $it" }).joinToString(" · ")
+            if (sub.isNotBlank()) {
+                card.addView(TextView(this).apply {
+                    text = sub
+                    setTextColor(mutedColor)
+                    textSize = 11f
+                    maxLines = 1
+                })
+            }
+            val posterUrl = show.posterUrl
+            if (posterUrl != null) {
+                uiScope.launch {
+                    val bmp = engine.seriesArtwork.fetchPoster(show.showName, posterUrl)
+                    if (bmp != null && !bmp.isRecycled && !isDestroyed) {
+                        poster.setImageBitmap(bmp)
+                    }
+                }
+            }
+            searchShowsContainer.addView(card)
         }
     }
 
@@ -4224,15 +4662,18 @@ class MainActivity : Activity() {
             for (app in report.apps) {
                 storageAppsList.addView(
                     createSettingRow(app.label, app.packageName, StorageFormat.formatBytes(app.apkSizeBytes)) {
-                        try {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.parse("package:${app.packageName}")
+                        val choices = arrayOf(strings.appOptUninstall, strings.appOptAppInfo)
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle(app.label)
+                            .setItems(choices) { _, which ->
+                                if (which == 0) {
+                                    launchUninstallPackage(app.packageName, app.label)
+                                } else {
+                                    openAppInfoSettings(app.packageName, app.label)
+                                }
                             }
-                            returningFromExternalApp = true
-                            startActivity(intent)
-                        } catch (_: Exception) {
-                            showToast("Unable to open App Info for ${app.label}")
-                        }
+                            .setNegativeButton(strings.close, null)
+                            .show()
                     }
                 )
             }
@@ -4456,6 +4897,12 @@ class MainActivity : Activity() {
     }
 
     private fun launchBuiltinApp(packageName: String): Boolean = when (packageName) {
+        BuiltinApps.PKG_RECS -> {
+            returningFromExternalApp = true
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(this, RecommendationsActivity::class.java), REQ_RECOMMENDATIONS)
+            true
+        }
         BuiltinApps.PKG_BROWSER -> {
             returningFromExternalApp = true
             startActivity(BrowserActivity.intent(this))
@@ -4547,31 +4994,11 @@ class MainActivity : Activity() {
     private fun loadExplorerDirectory(dir: File) {
         currentExplorerDir = dir
         txtFilesPath.text = dir.absolutePath
-        filesListContainer.removeAllViews()
+        fileTileAdapter.submitList(emptyList())
         uiScope.launch {
             val entries = FileExplorerRepository.listDirectory(dir)
             if (isDestroyed || currentExplorerDir?.absolutePath != dir.absolutePath) return@launch
-            filesListContainer.removeAllViews()
-            if (entries.isEmpty()) {
-                filesListContainer.addView(createSettingRow("Empty folder", "No readable files here", "") {})
-                return@launch
-            }
-            for (entry in entries) {
-                val sub = when (entry.kind) {
-                    ExplorerEntryKind.FOLDER -> "${entry.childCount} items"
-                    else -> "${StorageFormat.formatBytes(entry.sizeBytes)} · ${entry.kind.name.lowercase(Locale.ROOT)}"
-                }
-                val badge = when (entry.kind) {
-                    ExplorerEntryKind.FOLDER -> "Folder"
-                    ExplorerEntryKind.PHOTO -> "Photo"
-                    ExplorerEntryKind.VIDEO -> "Video"
-                    ExplorerEntryKind.APK -> "Install"
-                    ExplorerEntryKind.FILE -> "File"
-                }
-                filesListContainer.addView(createSettingRow(entry.name, sub, badge) {
-                    onExplorerEntryClicked(entry)
-                })
-            }
+            fileTileAdapter.submitList(entries)
         }
     }
 
@@ -4636,6 +5063,103 @@ class MainActivity : Activity() {
         if (next != null) {
             next.requestFocus()
             soundEngine.playFocus()
+        }
+    }
+
+    private class FileTileAdapter(
+        private val isLightProvider: () -> Boolean,
+        private val isMatteProvider: () -> Boolean,
+        private val onClick: (ExplorerEntry) -> Unit
+    ) : RecyclerView.Adapter<FileTileAdapter.FileTileViewHolder>() {
+
+        private var items: List<ExplorerEntry> = emptyList()
+
+        fun submitList(next: List<ExplorerEntry>) {
+            items = next
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FileTileViewHolder {
+            val view = LayoutInflater.from(parent.context).inflate(R.layout.item_file_tile, parent, false)
+            return FileTileViewHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: FileTileViewHolder, position: Int) {
+            holder.bind(items[position], isLightProvider(), isMatteProvider(), onClick)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        class FileTileViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            private val imgIcon: ImageView = itemView.findViewById(R.id.imgFileTileIcon)
+            private val txtName: TextView = itemView.findViewById(R.id.txtFileTileName)
+            private val txtMeta: TextView = itemView.findViewById(R.id.txtFileTileMeta)
+            private var thumbJob: Job? = null
+            private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+            fun bind(entry: ExplorerEntry, isLight: Boolean, isMatte: Boolean, onClick: (ExplorerEntry) -> Unit) {
+                thumbJob?.cancel()
+                val d = itemView.resources.displayMetrics.density
+                val bg = when {
+                    isLight -> Color.WHITE
+                    isMatte -> Color.rgb(30, 37, 49)
+                    else -> Color.argb(210, 26, 34, 48)
+                }
+                val fg = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
+                val sub = if (isLight) Color.rgb(71, 85, 105) else Color.rgb(168, 180, 198)
+
+                itemView.background = RecsUi.rounded(bg, 14f * d)
+                txtName.text = entry.name
+                txtName.setTextColor(fg)
+                txtMeta.setTextColor(sub)
+                txtMeta.text = when (entry.kind) {
+                    ExplorerEntryKind.FOLDER -> "${entry.childCount} items"
+                    else -> StorageFormat.formatBytes(entry.sizeBytes)
+                }
+
+                imgIcon.tag = entry.path
+                imgIcon.setColorFilter(null)
+                when (entry.kind) {
+                    ExplorerEntryKind.FOLDER -> {
+                        imgIcon.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        imgIcon.setImageResource(R.drawable.ic_app_files)
+                    }
+                    ExplorerEntryKind.PHOTO -> {
+                        imgIcon.scaleType = ImageView.ScaleType.CENTER_CROP
+                        imgIcon.setImageResource(R.drawable.ic_app_gallery)
+                        thumbJob = scope.launch {
+                            val bmp = GalleryRepository.loadFullPhoto(entry.path, 220, 220)
+                            if (bmp != null && !bmp.isRecycled && imgIcon.tag == entry.path) {
+                                imgIcon.setImageBitmap(bmp)
+                            } else {
+                                bmp?.recycle()
+                            }
+                        }
+                    }
+                    ExplorerEntryKind.VIDEO -> {
+                        imgIcon.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        imgIcon.setImageResource(R.drawable.ic_app_gallery)
+                    }
+                    ExplorerEntryKind.APK -> {
+                        imgIcon.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        imgIcon.setImageResource(R.drawable.ic_app_storage)
+                    }
+                    ExplorerEntryKind.FILE -> {
+                        imgIcon.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        imgIcon.setImageResource(R.drawable.ic_app_browser)
+                    }
+                }
+
+                itemView.setOnFocusChangeListener { v, focused ->
+                    val focusColor = if (isLight) Color.rgb(209, 238, 228) else Color.rgb(46, 58, 72)
+                    v.background = RecsUi.rounded(if (focused) focusColor else bg, 14f * d)
+                    FluidViewPhysics.springScale(v, if (focused) 1.05f else 1.0f)
+                }
+                itemView.setOnClickListener { v ->
+                    FluidViewPhysics.kickEnergy(v, 0.7f)
+                    onClick(entry)
+                }
+            }
         }
     }
 

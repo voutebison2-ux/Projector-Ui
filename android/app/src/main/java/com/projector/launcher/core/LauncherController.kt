@@ -3,6 +3,8 @@ package com.projector.launcher.core
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.drawable.Drawable
+import com.projector.launcher.core.browser.WebAppEntry
+import com.projector.launcher.core.browser.WebAppUrl
 import com.projector.launcher.core.icon.IconThemeManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +24,7 @@ class LauncherController(
     val systemController = ProjectorSystemController(context.applicationContext)
 
     var builtinAppLauncher: ((String) -> Boolean)? = null
+    var webAppLauncher: ((WebAppEntry) -> Boolean)? = null
 
     private val _state = MutableStateFlow(LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
@@ -92,6 +95,15 @@ class LauncherController(
             }
             return launched
         }
+        if (WebAppUrl.isWebApp(packageName)) {
+            val webApp = appRepository.webAppStore.findByPackage(packageName) ?: return false
+            val launched = webAppLauncher?.invoke(webApp) == true
+            if (launched) {
+                appRepository.recordLaunch(packageName)
+                refresh()
+            }
+            return launched
+        }
         val intent = appRepository.getLaunchIntent(packageName) ?: return false
         return try {
             context.startActivity(intent)
@@ -115,6 +127,24 @@ class LauncherController(
         appRepository.hideApp(packageName)
         refresh()
     }
+
+    fun addWebApp(name: String, rawUrl: String): WebAppEntry? {
+        val added = appRepository.webAppStore.add(name, rawUrl) ?: return null
+        appRepository.evictVisualCache()
+        refresh()
+        return added
+    }
+
+    fun removeWebApp(packageName: String): Boolean {
+        val removed = appRepository.webAppStore.removeByPackage(packageName)
+        if (removed) {
+            appRepository.evictVisualCache()
+            refresh()
+        }
+        return removed
+    }
+
+    fun findWebApp(packageName: String): WebAppEntry? = appRepository.webAppStore.findByPackage(packageName)
 
     fun launchMirroring(): Boolean {
         val app = _state.value.mirroringApp ?: appRepository.findMirroringApp(_state.value.apps) ?: return false

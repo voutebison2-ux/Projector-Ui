@@ -9,6 +9,9 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.core.content.ContextCompat
+import com.projector.launcher.R
+import com.projector.launcher.core.browser.WebAppStore
+import com.projector.launcher.core.browser.WebAppUrl
 import com.projector.launcher.core.icon.IconThemeManager
 
 data class AppVisual(
@@ -24,6 +27,7 @@ class AppRepository(
 
     private val packageManager: PackageManager = context.packageManager
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val webAppStore = WebAppStore(context.applicationContext)
     private val iconCache = LruCache<String, Drawable>(MAX_CACHED_ICONS)
     private val visualCache = LruCache<String, AppVisual>(MAX_CACHED_ICONS)
 
@@ -50,6 +54,21 @@ class AppRepository(
             )
         }
 
+        // Include user-saved website apps (`pic.webapp.*`).
+        for (webApp in webAppStore.list()) {
+            val pkg = WebAppUrl.makePackageId(webApp.id)
+            if (pkg in hidden || entries.containsKey(pkg)) continue
+            entries[pkg] = AppEntry(
+                packageName = pkg,
+                label = webApp.name,
+                category = AppCategory.STREAMING,
+                isTvApp = true,
+                lastLaunchedAt = getLastLaunchTime(pkg),
+                launchCount = getLaunchCount(pkg),
+                isPinned = pkg in pinned
+            )
+        }
+
         return AppClassifier.sortApps(entries.values.toList())
     }
 
@@ -57,6 +76,11 @@ class AppRepository(
         iconCache.get(packageName)?.let { return it }
         BuiltinApps.find(packageName)?.let { spec ->
             return ContextCompat.getDrawable(context, spec.iconRes)?.also {
+                iconCache.put(packageName, it)
+            }
+        }
+        if (WebAppUrl.isWebApp(packageName)) {
+            return ContextCompat.getDrawable(context, R.drawable.ic_app_webapp)?.also {
                 iconCache.put(packageName, it)
             }
         }
@@ -105,6 +129,13 @@ class AppRepository(
 
         BuiltinApps.find(packageName)?.let { spec ->
             val cardColor = if (isLightTheme) blendWithWhite(spec.brandColor, 0.78f) else spec.brandColor
+            val visual = AppVisual(drawable = originalIcon, isBanner = false, dominantColor = cardColor)
+            visualCache.put(cacheKey, visual)
+            return visual
+        }
+
+        webAppStore.findByPackage(packageName)?.let { webApp ->
+            val cardColor = if (isLightTheme) blendWithWhite(webApp.color, 0.78f) else webApp.color
             val visual = AppVisual(drawable = originalIcon, isBanner = false, dominantColor = cardColor)
             visualCache.put(cacheKey, visual)
             return visual

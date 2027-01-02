@@ -27,6 +27,7 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
     private var clickPcm: ShortArray? = null
     private var backPcm: ShortArray? = null
     private var unlockPcm: ShortArray? = null
+    private var errorPcm: ShortArray? = null
     private var lastFocusMs = 0L
 
     fun playFocus() {
@@ -77,12 +78,20 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
         }
     }
 
+    fun playError() {
+        if (!enabled) return
+        playAsync {
+            errorPcm ?: synthesizeErrorDoubleThud().also { errorPcm = it }
+        }
+    }
+
     fun release() {
         synchronized(lock) {
             focusPcm = null
             clickPcm = null
             backPcm = null
             unlockPcm = null
+            errorPcm = null
             executor.shutdownNow()
         }
     }
@@ -202,6 +211,39 @@ class LiquidSoundEngine(initialEnabled: Boolean = true) {
                 }
             }
             out[i] = ((sum / 3.0) * 0.88 * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return out
+    }
+
+    private fun synthesizeErrorDoubleThud(): ShortArray {
+        val durationMs = 155
+        val samples = (SAMPLE_RATE * durationMs) / 1000
+        val out = ShortArray(samples)
+        val p1End = (SAMPLE_RATE * 60) / 1000
+        val p2Start = (SAMPLE_RATE * 75) / 1000
+        var phase1 = 0.0
+        var phase2 = 0.0
+        for (i in 0 until samples) {
+            var sample = 0.0
+            if (i < p1End) {
+                val t = i.toDouble() / p1End
+                val freq = 240.0 + (175.0 - 240.0) * t
+                phase1 += 2.0 * PI * freq / SAMPLE_RATE
+                val attack = if (i < 22) i / 22.0 else 1.0
+                val env = attack * exp(-5.2 * t)
+                sample = (0.82 * sin(phase1) + 0.18 * sin(phase1 * 1.98)) * env
+            } else if (i >= p2Start) {
+                val local = i - p2Start
+                val len = (samples - p2Start).coerceAtLeast(1)
+                val t = local.toDouble() / len
+                val freq = 180.0 + (125.0 - 180.0) * t
+                phase2 += 2.0 * PI * freq / SAMPLE_RATE
+                val attack = if (local < 22) local / 22.0 else 1.0
+                val env = attack * exp(-4.8 * t)
+                sample = (0.84 * sin(phase2) + 0.16 * sin(phase2 * 1.98)) * env
+            }
+            out[i] = (sample * 0.80 * Short.MAX_VALUE).toInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
         return out
