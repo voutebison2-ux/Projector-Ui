@@ -76,6 +76,21 @@ class WebRemoteProtocolTest {
     }
 
     @Test
+    fun deduplicatesRepeatedSeriesNamesInSearchResults() {
+        val json = """
+            [
+              {"score":0.9,"show":{"name":"Arcane","premiered":"2021-11-06","genres":["Action"]}},
+              {"score":0.8,"show":{"name":"arcane","premiered":"2021-11-06","genres":["Action"]}},
+              {"score":0.7,"show":{"name":"  Arcane  ","premiered":"2022-01-01","genres":["Drama"]}},
+              {"score":0.6,"show":{"name":"Dark","premiered":"2017-12-01","genres":["Mystery"]}}
+            ]
+        """.trimIndent()
+        val results = SeriesArtworkParser.parseSearchResults(json, limit = 8)
+        assertEquals(2, results.size)
+        assertEquals(listOf("Arcane", "Dark"), results.map { it.showName })
+    }
+
+    @Test
     fun sanitizesUploadedApkFilenamesSafely() {
         assertEquals("MyApp.apk", WebRemoteProtocol.sanitizeApkFilename("MyApp.apk"))
         assertEquals("MyApp.apk", WebRemoteProtocol.sanitizeApkFilename("MyApp"))

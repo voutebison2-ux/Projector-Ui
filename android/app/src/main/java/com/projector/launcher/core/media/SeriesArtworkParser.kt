@@ -109,12 +109,15 @@ object SeriesArtworkParser {
             return emptyList()
         }
         val results = mutableListOf<SeriesArtworkInfo>()
+        val seenNames = HashSet<String>()
         for (i in 0 until arr.length()) {
             if (results.size >= limit) break
             val entry = arr.optJSONObject(i) ?: continue
             val showObj = entry.optJSONObject("show") ?: continue
             val name = showObj.optString("name", "").trim()
             if (name.isEmpty()) continue
+            val normKey = name.lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
+            if (!seenNames.add(normKey)) continue
             parseShowArtwork(name, showObj.toString())?.let { results.add(it) }
         }
         return results

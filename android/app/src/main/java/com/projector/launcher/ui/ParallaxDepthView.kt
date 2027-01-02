@@ -57,7 +57,15 @@ class ParallaxDepthView @JvmOverloads constructor(
         set(value) {
             if (field != value) {
                 field = value
-                if (value) postInvalidateOnAnimation() else invalidate()
+                if (value && !ripplePaused) postInvalidateOnAnimation() else invalidate()
+            }
+        }
+
+    var ripplePaused: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                if (rippleEnabled && !value) postInvalidateOnAnimation() else invalidate()
             }
         }
 
@@ -117,7 +125,11 @@ class ParallaxDepthView @JvmOverloads constructor(
         val bg = backgroundBitmap
         if (bg != null && !bg.isRecycled) {
             if (rippleEnabled) {
-                drawRippleMesh(canvas, bg, (now - rippleStartMs) * 0.001f)
+                if (!ripplePaused) {
+                    drawRippleMesh(canvas, bg, (now - rippleStartMs) * 0.001f)
+                } else {
+                    drawCenterCropWithOffset(canvas, bg, 0f, 0f, 255)
+                }
             } else {
                 val dx: Float
                 val dy: Float
@@ -134,9 +146,8 @@ class ParallaxDepthView @JvmOverloads constructor(
         }
         super.onDraw(canvas)
 
-        if (rippleEnabled && isAttachedToWindow && visibility == VISIBLE) {
-            if (minFrameIntervalMs <= 20L) postInvalidateOnAnimation()
-            else postInvalidateDelayed(minFrameIntervalMs)
+        if (rippleEnabled && !ripplePaused && isAttachedToWindow && visibility == VISIBLE) {
+            postInvalidateDelayed(maxOf(minFrameIntervalMs, 33L))
         } else if (xMoving || yMoving || aMoving) {
             postInvalidateOnAnimation()
         }
@@ -166,15 +177,14 @@ class ParallaxDepthView @JvmOverloads constructor(
     private fun drawRippleMesh(canvas: Canvas, bitmap: Bitmap, t: Float) {
         val viewW = width.toFloat()
         val viewH = height.toFloat()
-        if (viewW <= 0f || viewH <= 0f) return
+        if (viewW <= 0f || viewH <= 0f || bitmap.width <= 0 || bitmap.height <= 0) return
 
         val overscanScale = max(baseOverscanScale, 1.09f)
-        val extraW = viewW * (overscanScale - 1f)
-        val extraH = viewH * (overscanScale - 1f)
-        val left = -extraW * 0.5f
-        val top = -extraH * 0.5f
-        val drawW = viewW + extraW
-        val drawH = viewH + extraH
+        val scale = max(viewW / bitmap.width, viewH / bitmap.height) * overscanScale
+        val drawW = bitmap.width * scale
+        val drawH = bitmap.height * scale
+        val left = (viewW - drawW) * 0.5f
+        val top = (viewH - drawH) * 0.5f
 
         // Ultra-discreet liquid ripple (tuned down ~2/3 for subtle ambient motion).
         val ampX = viewW * 0.0034f
@@ -195,6 +205,7 @@ class ParallaxDepthView @JvmOverloads constructor(
                 meshVerts[idx++] = baseY + (wave2 + wave3) * ampY * mask
             }
         }
+        bitmapPaint.alpha = 255
         canvas.drawBitmapMesh(bitmap, MESH_COLS, MESH_ROWS, meshVerts, 0, null, 0, bitmapPaint)
     }
 
@@ -219,7 +230,7 @@ class ParallaxDepthView @JvmOverloads constructor(
     companion object {
         private const val BG_DEPTH = 0.2f
         private const val FG_DEPTH = 0.92f
-        private const val MESH_COLS = 18
-        private const val MESH_ROWS = 10
+        private const val MESH_COLS = 12
+        private const val MESH_ROWS = 7
     }
 }

@@ -13,7 +13,6 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Environment
 import com.projector.launcher.core.depth.DepthLayerCompositor
 import java.io.File
 import java.io.FileOutputStream
@@ -48,48 +47,63 @@ class WallpaperRepository(context: Context) {
         get() = (appContext.getExternalFilesDir("wallpapers") ?: File(appContext.filesDir, "wallpapers"))
             .apply { mkdirs() }
 
+    init {
+        purgeRemovedWallpapers()
+    }
+
+    private fun purgeRemovedWallpapers() {
+        val activePath = prefs.getString(KEY_ACTIVE_PATH, null)
+        if (!activePath.isNullOrBlank() && File(activePath).name.lowercase(Locale.ROOT) in REMOVED_BUNDLED_WALLPAPERS) {
+            prefs.edit().remove(KEY_ACTIVE_PATH).remove(KEY_ACTIVE_ID).apply()
+        }
+        try {
+            appWallpapersDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.lowercase(Locale.ROOT) in REMOVED_BUNDLED_WALLPAPERS) {
+                    file.delete()
+                }
+            }
+        } catch (_: SecurityException) {
+            // Ignore read-only storage; listOptions() also filters them out.
+        }
+    }
+
     fun listOptions(): List<WallpaperOption> {
         val options = mutableListOf<WallpaperOption>()
         val seenPaths = mutableSetOf<String>()
-        val scanDirs = listOfNotNull(
-            appWallpapersDir,
-            safePublicDir(Environment.DIRECTORY_PICTURES),
-            safePublicDir(Environment.DIRECTORY_DOWNLOADS),
-            safePublicDir(Environment.DIRECTORY_MOVIES)
-        )
 
-        // Prioritize ALL user/pushed wallpapers FIRST ahead of built-in items.
-        for (dir in scanDirs) {
-            val files = try {
-                dir.listFiles()
-            } catch (_: SecurityException) {
-                null
-            } ?: continue
-
-            files
-                .filter { it.isFile && classifyMediaType(it.name) != null }
-                .sortedBy { it.name.lowercase(Locale.ROOT) }
-                .take(MAX_FILES_PER_DIR)
-                .forEach { file ->
-                    val path = file.absolutePath
-                    if (seenPaths.add(path)) {
-                        val type = classifyMediaType(file.name) ?: WallpaperMediaType.STATIC_IMAGE
-                        val badge = when (type) {
-                            WallpaperMediaType.ANIMATED_VIDEO -> "▶ "
-                            WallpaperMediaType.ANIMATED_GIF -> "GIF · "
-                            else -> ""
-                        }
-                        options.add(
-                            WallpaperOption(
-                                id = "file:$path",
-                                label = (badge + file.nameWithoutExtension).take(22),
-                                filePath = path,
-                                mediaType = type
-                            )
-                        )
-                    }
-                }
+        // Show only user-imported wallpapers from the app's own folder (never public Pictures/Downloads/Movies).
+        val files = try {
+            appWallpapersDir.listFiles()
+        } catch (_: SecurityException) {
+            null
         }
+        files
+            ?.filter {
+                it.isFile &&
+                    classifyMediaType(it.name) != null &&
+                    !isRemovedDevWallpaper(it.name)
+            }
+            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+            ?.take(MAX_FILES_PER_DIR)
+            ?.forEach { file ->
+                val path = file.absolutePath
+                if (seenPaths.add(path)) {
+                    val type = classifyMediaType(file.name) ?: WallpaperMediaType.STATIC_IMAGE
+                    val badge = when (type) {
+                        WallpaperMediaType.ANIMATED_VIDEO -> "▶ "
+                        WallpaperMediaType.ANIMATED_GIF -> "GIF · "
+                        else -> ""
+                    }
+                    options.add(
+                        WallpaperOption(
+                            id = "file:$path",
+                            label = (badge + file.nameWithoutExtension).take(22),
+                            filePath = path,
+                            mediaType = type
+                        )
+                    )
+                }
+            }
 
         options.addAll(BUILT_IN_LIVE)
         options.addAll(BUILT_IN_PRESETS)
@@ -101,7 +115,7 @@ class WallpaperRepository(context: Context) {
         val savedPath = prefs.getString(KEY_ACTIVE_PATH, null)
         if (!savedPath.isNullOrBlank()) {
             val f = File(savedPath)
-            if (f.exists() && f.isFile) {
+            if (f.exists() && f.isFile && !isRemovedDevWallpaper(f.name)) {
                 val type = classifyMediaType(f.name) ?: WallpaperMediaType.STATIC_IMAGE
                 return WallpaperOption(
                     id = savedId ?: "file:$savedPath",
@@ -114,17 +128,6 @@ class WallpaperRepository(context: Context) {
         if (!savedId.isNullOrBlank()) {
             BUILT_IN_LIVE.firstOrNull { it.id == savedId }?.let { return it }
             BUILT_IN_PRESETS.firstOrNull { it.id == savedId }?.let { return it }
-        }
-        val firstUserFile = appWallpapersDir.listFiles()
-            ?.filter { it.isFile && classifyMediaType(it.name) != null }
-            ?.minByOrNull { it.name.lowercase(Locale.ROOT) }
-        if (firstUserFile != null) {
-            return WallpaperOption(
-                id = "file:${firstUserFile.absolutePath}",
-                label = firstUserFile.nameWithoutExtension.take(22),
-                filePath = firstUserFile.absolutePath,
-                mediaType = classifyMediaType(firstUserFile.name) ?: WallpaperMediaType.STATIC_IMAGE
-            )
         }
         return BUILT_IN_PRESETS.first()
     }
@@ -182,8 +185,9 @@ class WallpaperRepository(context: Context) {
     fun importFromUri(uri: Uri): WallpaperOption? {
         return try {
             val mime = appContext.contentResolver.getType(uri)?.lowercase(Locale.ROOT) ?: ""
+            val fallbackType = classifyMediaType(File(uri.path ?: "").name)
             when {
-                mime.startsWith("video/") -> {
+                mime.startsWith("video/") || (mime.isBlank() && fallbackType == WallpaperMediaType.ANIMATED_VIDEO) -> {
                     val outFile = File(appWallpapersDir, "picked_${System.currentTimeMillis()}.mp4")
                     copyUriToFile(uri, outFile)
                     WallpaperOption(
@@ -193,7 +197,7 @@ class WallpaperRepository(context: Context) {
                         mediaType = WallpaperMediaType.ANIMATED_VIDEO
                     ).also { setActiveOption(it) }
                 }
-                mime == "image/gif" -> {
+                mime == "image/gif" || (mime.isBlank() && fallbackType == WallpaperMediaType.ANIMATED_GIF) -> {
                     val outFile = File(appWallpapersDir, "picked_${System.currentTimeMillis()}.gif")
                     copyUriToFile(uri, outFile)
                     WallpaperOption(
@@ -318,15 +322,6 @@ class WallpaperRepository(context: Context) {
             sample *= 2
         }
         return max(1, sample)
-    }
-
-    private fun safePublicDir(type: String): File? {
-        return try {
-            @Suppress("DEPRECATION")
-            Environment.getExternalStoragePublicDirectory(type)?.takeIf { it.exists() && it.isDirectory }
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun classifyMediaType(name: String): WallpaperMediaType? {
@@ -480,6 +475,20 @@ class WallpaperRepository(context: Context) {
         private const val MAX_IMPORT_WIDTH = 1920
         private const val MAX_IMPORT_HEIGHT = 1080
         private const val MAX_FILES_PER_DIR = 100
+
+        internal val REMOVED_BUNDLED_WALLPAPERS: Set<String> = setOf(
+            "676102962843462610.jpeg",  // forest
+            "1097822846706322815.jpeg", // tree
+            "705446729177536054.jpeg",  // guy with city
+            "716213147056589343.jpeg",  // Luffy
+            "973692381956132415.jpeg",  // Miles Morales
+            "wallpaper 4k.jpeg",        // Wallpaper 4k
+            "1096133996828695458.jpeg", // remaining dev wallpaper
+            "958703839435427812.jpeg"   // remaining dev wallpaper
+        )
+
+        internal fun isRemovedDevWallpaper(fileName: String): Boolean =
+            fileName.lowercase(Locale.ROOT) in REMOVED_BUNDLED_WALLPAPERS
 
         val BUILT_IN_LIVE: List<WallpaperOption> = listOf(
             WallpaperOption(id = "live:$LIVE_AURORA_FLOW", label = "Live Aurora", presetId = LIVE_AURORA_FLOW, mediaType = WallpaperMediaType.LIVE_SHADER),

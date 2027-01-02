@@ -14,3 +14,13 @@ android/local.properties
 *.iml
 .DS_Store
 Thumbs.db
+
+# Local assets, screenshots, designs & helper batch scripts (excluded from Git)
+Screnshots/
+Screenshots/
+Shows/
+Wallpapers/
+Liked/
+designs/
+design/
+/*.bat

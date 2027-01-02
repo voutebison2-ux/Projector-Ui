@@ -106,21 +106,12 @@ class RatingDialog(
                 setStroke((1.5f * d).toInt().coerceAtLeast(1), Color.argb(220, 255, 255, 255))
             }
         }
-        val playPill = TextView(context).apply {
-            text = s.playTrailer
-            textSize = 11.5f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            background = RecsUi.rounded(Color.argb(175, 10, 14, 22), 999f * d)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-        }
         val playOverlay = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.argb(65, 0, 0, 0))
             visibility = View.GONE
-            addView(playCircle, LinearLayout.LayoutParams(dp(54), dp(54)))
-            addView(playPill, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+            addView(playCircle, LinearLayout.LayoutParams(dp(56), dp(56)))
         }
         val bannerCard = FrameLayout(context).apply {
             isFocusable = true
@@ -182,13 +173,13 @@ class RatingDialog(
             val andWord = if (s.language.code == "fr") " et " else " and "
             val why = if (r.reasons.isEmpty()) "" else "  $whyPrefix ${r.reasons.joinToString(andWord)}"
             column.addView(
-                RecsUi.text(context, "${r.percent}% ${s.recsMatchPct}.$why", 15f, pal.accent, bold = true).apply { setPadding(0, dp(10), 0, 0) }
+                RecsUi.text(context, "${r.percent}% ${s.recsMatchPct}.$why", 15f, RecsColorHelper.percentColor(r.percent, isLight), bold = true).apply { setPadding(0, dp(10), 0, 0) }
             )
         }
         seenPercent?.let {
             val txt = if (s.language.code == "fr") "$it% de chance que vous l'ayez vu" else "$it% chance you've seen this"
             column.addView(
-                RecsUi.text(context, txt, 15f, pal.accent, bold = true).apply { setPadding(0, dp(10), 0, 0) }
+                RecsUi.text(context, txt, 15f, RecsColorHelper.percentColor(it, isLight), bold = true).apply { setPadding(0, dp(10), 0, 0) }
             )
         }
         if (!askedAfterWatching) {
@@ -261,19 +252,44 @@ class RatingDialog(
                 RecsUi.wrap(top = dp(14))
             )
         }
+        val existingVerdict = engine.log.value.ratings.firstOrNull { it.title.id == title.id }?.verdict
+        val showScoredOnly = existingVerdict != null && !askedAfterWatching
+
         if (!askedAfterWatching) {
             val wlStore = WatchlistStore.get(activity)
-            val listRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val btnWatchlist = RecsUi.button(
-                context,
-                if (WatchlistCodec.isInWatchlist(wlStore.data.value, title.id)) s.inWatchlist else s.addToWatchlist
-            ) {
-                // Updated below via reference
+            val listRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            btnWatchlist.setOnClickListener {
-                val saved = wlStore.toggleWatchlist(title)
-                btnWatchlist.text = if (saved) s.inWatchlist else s.addToWatchlist
-                RecsUi.toast(activity, if (saved) s.inWatchlist else s.addToWatchlist)
+            val btnWatchlist = ImageView(context).apply {
+                val savedInit = WatchlistCodec.isInWatchlist(wlStore.data.value, title.id)
+                setImageResource(
+                    if (savedInit) com.projector.launcher.R.drawable.ic_bookmark_filled
+                    else com.projector.launcher.R.drawable.ic_bookmark_outline
+                )
+                setColorFilter(if (savedInit) pal.accent else pal.text)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = if (savedInit) s.inWatchlist else s.addToWatchlist
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), RecsUi.rounded(pal.surfaceFocus, 12 * d))
+                    addState(intArrayOf(), RecsUi.rounded(pal.surface, 12 * d))
+                }
+                setOnFocusChangeListener { v, focused ->
+                    FluidViewPhysics.springScale(v, if (focused) 1.08f else 1f)
+                }
+                setOnClickListener {
+                    val saved = wlStore.toggleWatchlist(title)
+                    setImageResource(
+                        if (saved) com.projector.launcher.R.drawable.ic_bookmark_filled
+                        else com.projector.launcher.R.drawable.ic_bookmark_outline
+                    )
+                    setColorFilter(if (saved) pal.accent else pal.text)
+                    contentDescription = if (saved) s.inWatchlist else s.addToWatchlist
+                    RecsUi.toast(activity, if (saved) s.inWatchlist else s.addToWatchlist)
+                }
             }
             val initialPlCount = WatchlistCodec.playlistsContaining(wlStore.data.value, title.id).size
             val btnPlaylist = RecsUi.button(
@@ -283,26 +299,63 @@ class RatingDialog(
             btnPlaylist.setOnClickListener {
                 showPlaylistPickerDialog(wlStore, s, btnPlaylist)
             }
-            listRow.addView(btnWatchlist, RecsUi.wrap(end = dp(8)))
+            listRow.addView(btnWatchlist, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) })
             listRow.addView(btnPlaylist)
             column.addView(listRow, RecsUi.wrap(top = dp(10)))
 
-            column.addView(RecsUi.text(context, s.recsSeenItPrompt, 12f, pal.muted)
-                .apply { setPadding(0, dp(14), 0, 0) })
+            if (!showScoredOnly) {
+                column.addView(RecsUi.text(context, s.recsSeenItPrompt, 12f, pal.muted)
+                    .apply { setPadding(0, dp(14), 0, 0) })
+            }
+        }
+
+        fun coloredVerdictButton(verdict: Verdict, label: String, onClick: () -> Unit): TextView {
+            val vColor = RecsColorHelper.verdictColor(verdict, isLight)
+            return RecsUi.button(context, label, onClick = onClick).apply {
+                setTextColor(
+                    android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                        intArrayOf(Color.WHITE, vColor)
+                    )
+                )
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), RecsUi.rounded(vColor, 12 * d))
+                    addState(intArrayOf(), GradientDrawable().apply {
+                        setColor(pal.surface)
+                        setStroke((1.2f * d).toInt().coerceAtLeast(1), Color.argb(120, Color.red(vColor), Color.green(vColor), Color.blue(vColor)))
+                        cornerRadius = 12 * d
+                    })
+                }
+            }
+        }
+
+        fun filledVerdictButton(verdict: Verdict, label: String, onClick: () -> Unit): TextView {
+            val vColor = RecsColorHelper.verdictColor(verdict, isLight)
+            return RecsUi.button(context, label, onClick = onClick).apply {
+                setTextColor(Color.WHITE)
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
+                        setColor(vColor)
+                        setStroke((2.2f * d).toInt().coerceAtLeast(2), Color.WHITE)
+                        cornerRadius = 12 * d
+                    })
+                    addState(intArrayOf(), RecsUi.rounded(vColor, 12 * d))
+                }
+            }
         }
 
         val rates = LinearLayout(context)
+        var firstRateBtn: TextView? = null
         Verdict.entries.filter { it != Verdict.NOT_INTERESTED }.forEach { v ->
             val vLabel = AppStrings.verdictLabel(v.name, v.label, prefs.language)
-            val b = RecsUi.button(context, vLabel) {
+            val b = coloredVerdictButton(v, vLabel) {
                 SeenImpressionTracker(activity).clear(title.id)
                 engine.update { it.rate(title, v, System.currentTimeMillis()) }
                 dismiss()
             }
-            if (first == null) first = b
+            if (firstRateBtn == null) firstRateBtn = b
             rates.addView(b, RecsUi.wrap(end = dp(8)))
         }
-        column.addView(rates, RecsUi.wrap(top = dp(if (askedAfterWatching) 22 else 8)))
 
         val others = LinearLayout(context)
         if (askedAfterWatching) {
@@ -321,22 +374,44 @@ class RatingDialog(
                 }, RecsUi.wrap(end = dp(8)))
             }
             val notIntLabel = AppStrings.verdictLabel(Verdict.NOT_INTERESTED.name, Verdict.NOT_INTERESTED.label, prefs.language)
-            others.addView(RecsUi.button(context, notIntLabel) {
+            others.addView(coloredVerdictButton(Verdict.NOT_INTERESTED, notIntLabel) {
                 SeenImpressionTracker(activity).clear(title.id)
                 engine.update { it.rate(title, Verdict.NOT_INTERESTED, System.currentTimeMillis()) }
                 dismiss()
             }, RecsUi.wrap(end = dp(8)))
-            if (engine.log.value.isRated(title.id)) {
-                others.addView(RecsUi.button(context, s.recsRemoveRating) {
-                    engine.update { it.removeRating(title.id) }
-                    dismiss()
-                }, RecsUi.wrap(end = dp(8)))
-            }
         }
-        others.addView(RecsUi.button(context, "← ${s.back}") {
-            if (askedAfterWatching) later() else dismiss()
-        })
-        column.addView(others, RecsUi.wrap(top = dp(8)))
+
+        if (showScoredOnly && existingVerdict != null) {
+            val editRatingContainer = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                addView(rates)
+                if (others.childCount > 0) addView(others, RecsUi.wrap(top = dp(8)))
+            }
+            val scoredLabel = AppStrings.verdictLabel(existingVerdict.name, existingVerdict.label, prefs.language)
+            val scoredBtn = filledVerdictButton(existingVerdict, scoredLabel) {
+                val showNow = editRatingContainer.visibility != View.VISIBLE
+                editRatingContainer.visibility = if (showNow) View.VISIBLE else View.GONE
+                if (showNow) firstRateBtn?.requestFocus()
+            }
+            val removeBtn = RecsUi.button(context, s.recsRemoveRating) {
+                engine.update { it.removeRating(title.id) }
+                dismiss()
+            }
+            val scoredRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(scoredBtn, RecsUi.wrap(end = dp(8)))
+                addView(removeBtn)
+            }
+            if (first == null) first = scoredBtn
+            column.addView(scoredRow, RecsUi.wrap(top = dp(14)))
+            column.addView(editRatingContainer, RecsUi.wrap(top = dp(10)))
+        } else {
+            if (first == null) first = firstRateBtn
+            column.addView(rates, RecsUi.wrap(top = dp(if (askedAfterWatching) 22 else 8)))
+            if (others.childCount > 0) column.addView(others, RecsUi.wrap(top = dp(8)))
+        }
 
         val heroRow = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -392,11 +467,28 @@ class RatingDialog(
                 }
                 scope.launch { PosterLoader.load(simRec.title.poster)?.let(simPoster::setImageBitmap) }
                 card.addView(simPoster, LinearLayout.LayoutParams(dp(110), dp(164)).apply { bottomMargin = dp(5) })
-                card.addView(RecsUi.text(context, "${simRec.percent}% ${s.recsMatchPct}", 11f, pal.accent, bold = true))
-                card.addView(RecsUi.text(context, simRec.title.name, 11.5f, pal.text).apply {
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
+                val simRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(
+                        RecsUi.text(context, simRec.title.name, 12f, pal.text, bold = true).apply {
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        },
+                        LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+                    )
+                    addView(
+                        RecsUi.text(
+                            context,
+                            "${simRec.percent}%",
+                            10.5f,
+                            RecsColorHelper.percentColor(simRec.percent, isLight),
+                            bold = true
+                        ),
+                        LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(4) }
+                    )
+                }
+                card.addView(simRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 strip.addView(card, LinearLayout.LayoutParams(dp(122), WRAP_CONTENT).apply { marginEnd = dp(10) })
             }
             page.addView(HorizontalScrollView(context).apply {

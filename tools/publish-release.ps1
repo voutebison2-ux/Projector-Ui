@@ -4,7 +4,7 @@ param(
     [string]$Notes = "",
     [string]$Owner = "voutebison2-ux",
     [string]$Repo = "Projector-Ui",
-    [int]$KeepReleases = 3,
+    [int]$KeepReleases = 0,
     [switch]$DryRun
 )
 
@@ -31,7 +31,7 @@ if ($DryRun) {
     Write-Output "Tag        : $Tag"
     Write-Output "Asset      : $ApkName ($($ApkInfo.Length) bytes)"
     Write-Output "SHA-256    : $Sha256"
-    Write-Output "Keep Last  : $KeepReleases published releases"
+    Write-Output "Keep Last  : $(if ($KeepReleases -le 0) { 'Unlimited (all releases kept)' } else { "$KeepReleases published releases" })"
     Write-Output "Endpoint   : $ApiBase/releases"
     Write-Output "Notes      : $CleanNotes"
     exit 0
@@ -116,19 +116,21 @@ $UploadUri = "${UploadBase}?name=$([Uri]::EscapeDataString($ApkName))"
 Write-Output "Uploading $ApkName ($($ApkInfo.Length) bytes)..."
 $Uploaded = Invoke-RestMethod -Method POST -Uri $UploadUri -Headers $Headers -ContentType "application/vnd.android.package-archive" -InFile $ApkPath
 
-# Keep only the latest $KeepReleases published non-draft/non-prerelease releases (current + rollback window)
-try {
-    $AllReleases = @(Invoke-RestMethod -Method GET -Uri "$ApiBase/releases?per_page=20" -Headers $Headers)
-    $Published = @($AllReleases | Where-Object { -not $_.draft -and -not $_.prerelease })
-    if ($Published.Count -gt $KeepReleases) {
-        $ToDelete = $Published | Select-Object -Skip $KeepReleases
-        foreach ($old in $ToDelete) {
-            Write-Output "Pruning old release $($old.tag_name) (keeping last $KeepReleases)..."
-            Invoke-RestMethod -Method DELETE -Uri "$ApiBase/releases/$($old.id)" -Headers $Headers | Out-Null
+# Optionally prune older published releases when $KeepReleases > 0 (0 = keep unlimited)
+if ($KeepReleases -gt 0) {
+    try {
+        $AllReleases = @(Invoke-RestMethod -Method GET -Uri "$ApiBase/releases?per_page=20" -Headers $Headers)
+        $Published = @($AllReleases | Where-Object { -not $_.draft -and -not $_.prerelease })
+        if ($Published.Count -gt $KeepReleases) {
+            $ToDelete = $Published | Select-Object -Skip $KeepReleases
+            foreach ($old in $ToDelete) {
+                Write-Output "Pruning old release $($old.tag_name) (keeping last $KeepReleases)..."
+                Invoke-RestMethod -Method DELETE -Uri "$ApiBase/releases/$($old.id)" -Headers $Headers | Out-Null
+            }
         }
+    } catch {
+        Write-Warning "Could not prune older releases: $($_.Exception.Message)"
     }
-} catch {
-    Write-Warning "Could not prune older releases: $($_.Exception.Message)"
 }
 
 Write-Output ""

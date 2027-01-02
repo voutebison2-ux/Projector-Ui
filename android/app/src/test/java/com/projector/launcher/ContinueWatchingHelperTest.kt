@@ -116,4 +116,27 @@ class ContinueWatchingHelperTest {
         assertFalse(ContinueWatchingHelper.shouldReturnToCarouselOnUp(1))
         assertFalse(ContinueWatchingHelper.shouldReturnToCarouselOnUp(4))
     }
+
+    @Test
+    fun insertsHighConfidenceAppIntoCarouselAndMarksItPlayable() {
+        val app = com.projector.launcher.core.AppEntry(
+            packageName = "com.netflix.ninja",
+            label = "Netflix",
+            category = com.projector.launcher.core.AppCategory.STREAMING,
+            isTvApp = true,
+            lastLaunchedAt = 100L,
+            launchCount = 8,
+            isPinned = false
+        )
+        val items = ContinueWatchingHelper.buildItems(
+            log = WatchLog(),
+            fallbackShows = fallbacks,
+            maxItems = 5,
+            highConfidenceApp = app
+        )
+        assertEquals(5, items.size)
+        assertEquals("Netflix", items[0].title)
+        assertEquals("com.netflix.ninja", items[0].appEntry?.packageName)
+        assertTrue(ContinueWatchingHelper.isPlayable(items[0], emptySet(), emptySet()))
+    }
 }

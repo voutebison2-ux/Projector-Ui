@@ -46,6 +46,7 @@ data class LauncherState(
     val apps: List<AppEntry> = emptyList(),
     val recentApps: List<AppEntry> = emptyList(),
     val mostUsedApps: List<AppEntry> = emptyList(),
+    val highConfidenceApp: AppEntry? = null,
     val mirroringApp: AppEntry? = null,
     val hdmiSources: List<HdmiSource> = emptyList(),
     val status: SystemStatus = SystemStatus(

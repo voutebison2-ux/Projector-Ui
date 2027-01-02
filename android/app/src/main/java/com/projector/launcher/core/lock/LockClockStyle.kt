@@ -29,11 +29,22 @@ enum class ClockColorPreset(val label: String) {
     OBSIDIAN("Dark")
 }
 
-enum class ClockAnchor(val label: String) {
-    TOP_CENTER("Top Center"),
-    TOP_LEFT("Top Left"),
-    TOP_RIGHT("Top Right"),
-    CENTER("Center")
+enum class ClockAnchor(val label: String, val col: Int, val row: Int) {
+    TOP_LEFT("Top Left", 0, 0),
+    TOP_CENTER("Top Center", 1, 0),
+    TOP_RIGHT("Top Right", 2, 0),
+    CENTER_LEFT("Left", 0, 1),
+    CENTER("Center", 1, 1),
+    CENTER_RIGHT("Right", 2, 1),
+    BOTTOM_LEFT("Bottom Left", 0, 2),
+    BOTTOM_CENTER("Bottom Center", 1, 2),
+    BOTTOM_RIGHT("Bottom Right", 2, 2);
+
+    fun snap(dx: Int, dy: Int): ClockAnchor {
+        val nextCol = (col + dx).coerceIn(0, 2)
+        val nextRow = (row + dy).coerceIn(0, 2)
+        return entries.first { it.col == nextCol && it.row == nextRow }
+    }
 }
 
 data class LockClockStyle(

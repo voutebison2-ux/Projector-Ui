@@ -87,6 +87,7 @@ class LockScreenController(context: Context) {
     }
 
     fun showPinPad() {
+        if (_state.value.stage != LockStage.CLOCK) return
         keyBuffer.clear()
         pinBuffer.setLength(0)
         when (val mode = getUnlockMode()) {
@@ -129,6 +130,7 @@ class LockScreenController(context: Context) {
     }
 
     fun returnToClock() {
+        if (_state.value.stage != LockStage.PIN_PAD) return
         keyBuffer.clear()
         pinBuffer.setLength(0)
         activeChallengeMode = resolveDefaultChallengeMode()

@@ -58,13 +58,6 @@ object BuiltinApps {
             category = AppCategory.UTILITY,
             iconRes = R.drawable.ic_app_remote,
             brandColor = 0xFF114E3E.toInt()
-        ),
-        BuiltinAppSpec(
-            packageName = PKG_STORAGE,
-            label = "Storage",
-            category = AppCategory.UTILITY,
-            iconRes = R.drawable.ic_app_storage,
-            brandColor = 0xFF1E3A5F.toInt()
         )
     )
 

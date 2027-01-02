@@ -205,14 +205,15 @@ class AdaptiveLockClockView @JvmOverloads constructor(
         textPaint.textSize = textSize
         datePaint.textSize = (viewH * 0.036f * clockStyle.scale).coerceIn(14f * density, 38f * density)
 
-        val anchorX = when (clockStyle.anchor) {
-            ClockAnchor.TOP_LEFT -> viewW * 0.24f
-            ClockAnchor.TOP_RIGHT -> viewW * 0.76f
-            ClockAnchor.TOP_CENTER, ClockAnchor.CENTER -> viewW * 0.50f
+        val anchorX = when (clockStyle.anchor.col) {
+            0 -> viewW * 0.22f
+            2 -> viewW * 0.78f
+            else -> viewW * 0.50f
         }
-        val anchorTopY = when (clockStyle.anchor) {
-            ClockAnchor.CENTER -> viewH * 0.24f
-            else -> viewH * 0.12f
+        val anchorTopY = when (clockStyle.anchor.row) {
+            0 -> viewH * 0.12f
+            2 -> viewH * 0.50f
+            else -> viewH * 0.28f
         }
 
         val cx = (anchorX + clockStyle.offsetXNorm * viewW).coerceIn(viewW * 0.14f, viewW * 0.86f)

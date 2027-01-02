@@ -109,4 +109,35 @@ class AppRecommendationScorerTest {
         val later = AppRecommendationScorer.rank(listOf(regularApp, startupApp), signals, now, isStartupContext = false, limit = 2)
         assertEquals("com.regular", later.first().packageName)
     }
+
+    @Test
+    fun highConfidenceAppRequiresStrongScoreEvidenceAndLead() {
+        val now = 10_000_000_000L
+        val dominant = app("com.dominant", "Dominant")
+        val other = app("com.other", "Other")
+
+        val clearWinner = AppRecommendationScorer.highConfidenceApp(
+            apps = listOf(dominant, other),
+            signalProvider = {
+                if (it.packageName == "com.dominant") {
+                    AppUsageSignals(it.packageName, now - 10 * 60_000L, 6, 4, 3, false, true, 0)
+                } else {
+                    AppUsageSignals(it.packageName, now - 24 * 3_600_000L, 1, 0, 0, false, true, 0)
+                }
+            },
+            nowMs = now,
+            isStartupContext = true
+        )
+        assertEquals("com.dominant", clearWinner?.packageName)
+
+        val closeTie = AppRecommendationScorer.highConfidenceApp(
+            apps = listOf(dominant, other),
+            signalProvider = {
+                AppUsageSignals(it.packageName, now - 30 * 60_000L, 5, 3, 2, false, true, 0)
+            },
+            nowMs = now,
+            isStartupContext = true
+        )
+        assertEquals(null, closeTie)
+    }
 }

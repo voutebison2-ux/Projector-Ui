@@ -1,5 +1,6 @@
 package com.projector.launcher.ui
 
+import com.projector.launcher.core.AppEntry
 import com.projector.launcher.core.ShowCardItem
 import com.projector.launcher.core.recs.Title
 import com.projector.launcher.core.recs.Verdict
@@ -13,7 +14,8 @@ data class ContinueWatchingItem(
     val progressPercent: Int,
     val query: String,
     val recTitle: Title? = null,
-    val fallbackShow: ShowCardItem? = null
+    val fallbackShow: ShowCardItem? = null,
+    val appEntry: AppEntry? = null
 )
 
 /**
@@ -28,7 +30,8 @@ object ContinueWatchingHelper {
     fun buildItems(
         log: WatchLog,
         fallbackShows: List<ShowCardItem>,
-        maxItems: Int = DEFAULT_COUNT
+        maxItems: Int = DEFAULT_COUNT,
+        highConfidenceApp: AppEntry? = null
     ): List<ContinueWatchingItem> {
         if (maxItems <= 0) return emptyList()
         val out = ArrayList<ContinueWatchingItem>(maxItems)
@@ -127,6 +130,23 @@ object ContinueWatchingHelper {
             )
         }
 
+        // Insert a high-confidence predicted app right up front (slot 0, or slot 1 behind the most recently opened title).
+        if (highConfidenceApp != null) {
+            val appItem = ContinueWatchingItem(
+                id = "app_${highConfidenceApp.packageName}",
+                title = highConfidenceApp.label,
+                subtitle = "Recommended for you right now",
+                progressPercent = 100,
+                query = highConfidenceApp.label,
+                appEntry = highConfidenceApp
+            )
+            val insertAt = if (log.opened != null && out.isNotEmpty()) 1 else 0
+            out.add(insertAt, appItem)
+            while (out.size > maxItems) {
+                out.removeAt(out.lastIndex)
+            }
+        }
+
         return out
     }
 
@@ -143,6 +163,7 @@ object ContinueWatchingHelper {
         installedServiceCodes: Set<String>,
         connectedServiceCodes: Set<String> = emptySet()
     ): Boolean {
+        if (item.appEntry != null) return true
         val recTitle = item.recTitle
         if (recTitle != null) {
             return recTitle.services.any { it in installedServiceCodes || it in connectedServiceCodes }

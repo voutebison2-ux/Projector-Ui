@@ -1,6 +1,7 @@
 package com.projector.launcher.ui
 
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 
@@ -29,9 +30,11 @@ object ScreenTransitionAnimator {
         // Keep lockClockOverlay opaque BEHIND lockPinOverlay so homeContainer can NEVER flash through.
         lockClockOverlay.alpha = 1f
         lockClockOverlay.visibility = View.VISIBLE
+        setOverlayInteractive(lockClockOverlay, true)
 
         lockPinOverlay.alpha = 0f
         lockPinOverlay.visibility = View.VISIBLE
+        setOverlayInteractive(lockPinOverlay, true)
         pinBackdrop.scaleX = 1.0f
         pinBackdrop.scaleY = 1.0f
 
@@ -98,6 +101,8 @@ object ScreenTransitionAnimator {
         // Show lockClockOverlay opaque underneath FIRST so homeContainer is never exposed.
         lockClockOverlay.alpha = 1f
         lockClockOverlay.visibility = View.VISIBLE
+        setOverlayInteractive(lockClockOverlay, true)
+        setOverlayInteractive(lockPinOverlay, false)
         clockContent.translationY = -72f * density
         clockContent.scaleX = 0.88f
         clockContent.scaleY = 0.88f
@@ -156,6 +161,10 @@ object ScreenTransitionAnimator {
         cancelAll(lockClockOverlay, lockPinOverlay, homeContainer, navGlass)
         if (glassUnlockCard != null) glassUnlockCard.animate().cancel()
 
+        // Immediately release input/focus interception so Home is responsive on frame 0.
+        setOverlayInteractive(lockClockOverlay, false)
+        setOverlayInteractive(lockPinOverlay, false)
+
         homeContainer.alpha = 0f
         homeContainer.scaleX = 0.88f
         homeContainer.scaleY = 0.88f
@@ -171,14 +180,13 @@ object ScreenTransitionAnimator {
                     .scaleX(1.24f)
                     .scaleY(1.24f)
                     .alpha(0f)
-                    .setDuration(320L)
+                    .setDuration(260L)
                     .setInterpolator(decelerate)
-                    .setUpdateListener { glassUnlockCard.invalidate() }
                     .start()
             }
             activeOverlay.animate()
                 .alpha(0f)
-                .setDuration(360L)
+                .setDuration(280L)
                 .setInterpolator(decelerate)
                 .withEndAction {
                     lockClockOverlay.visibility = View.GONE
@@ -200,9 +208,8 @@ object ScreenTransitionAnimator {
             .scaleX(1f)
             .scaleY(1f)
             .translationY(0f)
-            .setDuration(460L)
+            .setDuration(320L)
             .setInterpolator(decelerate)
-            .setUpdateListener { navGlass.invalidate() }
             .withEndAction {
                 navGlass.invalidate()
                 onShown()
@@ -212,10 +219,10 @@ object ScreenTransitionAnimator {
         navGlass.animate()
             .translationY(0f)
             .alpha(1f)
-            .setStartDelay(80L)
-            .setDuration(420L)
+            .setStartDelay(50L)
+            .setDuration(300L)
             .setInterpolator(overshoot)
-            .setUpdateListener { navGlass.invalidate() }
+            .withEndAction { navGlass.invalidate() }
             .start()
     }
 
@@ -227,11 +234,13 @@ object ScreenTransitionAnimator {
     ) {
         cancelAll(homeContainer, lockClockOverlay, lockPinOverlay)
         lockPinOverlay.visibility = View.GONE
+        setOverlayInteractive(lockPinOverlay, false)
 
         lockClockOverlay.alpha = 0f
         lockClockOverlay.scaleX = 1.08f
         lockClockOverlay.scaleY = 1.08f
         lockClockOverlay.visibility = View.VISIBLE
+        setOverlayInteractive(lockClockOverlay, true)
 
         lockClockOverlay.animate()
             .alpha(1f)
@@ -310,6 +319,16 @@ object ScreenTransitionAnimator {
             .setInterpolator(OvershootInterpolator(1.0f))
             .setUpdateListener { navGlass.invalidate() }
             .start()
+    }
+
+    private fun setOverlayInteractive(view: View, interactive: Boolean) {
+        view.isClickable = interactive
+        view.isFocusable = interactive
+        (view as? ViewGroup)?.descendantFocusability = if (interactive) {
+            ViewGroup.FOCUS_AFTER_DESCENDANTS
+        } else {
+            ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
     }
 
     private fun cancelAll(vararg views: View) {

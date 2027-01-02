@@ -32,9 +32,9 @@ class LauncherController(
     private val _state = MutableStateFlow(LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
 
-    fun notifySessionStarted(nowMs: Long = System.currentTimeMillis()) {
+    fun notifySessionStarted(nowMs: Long = System.currentTimeMillis(), refreshNow: Boolean = false) {
         sessionStartedAtMs = nowMs
-        refresh()
+        if (refreshNow) refresh()
     }
 
     fun refresh() {
@@ -47,23 +47,30 @@ class LauncherController(
         val hourOfDay = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
         val period = DayPeriod.periodForHour(hourOfDay)
         val startupCtx = AppRecommendationScorer.isStartupContext(sessionStartedAtMs, nowMs)
+        val signalProvider: (AppEntry) -> AppUsageSignals = { app ->
+            AppUsageSignals(
+                packageName = app.packageName,
+                lastLaunchedAt = app.lastLaunchedAt,
+                totalLaunches = app.launchCount,
+                periodLaunches = appRepository.getPeriodLaunchCount(app.packageName, period),
+                startupLaunches = appRepository.getStartupLaunchCount(app.packageName),
+                isPinned = app.isPinned,
+                isTvApp = app.isTvApp,
+                categoryRank = categoryRank(app.category)
+            )
+        }
         val recommendedApps = AppRecommendationScorer.rank(
             apps = apps,
-            signalProvider = { app ->
-                AppUsageSignals(
-                    packageName = app.packageName,
-                    lastLaunchedAt = app.lastLaunchedAt,
-                    totalLaunches = app.launchCount,
-                    periodLaunches = appRepository.getPeriodLaunchCount(app.packageName, period),
-                    startupLaunches = appRepository.getStartupLaunchCount(app.packageName),
-                    isPinned = app.isPinned,
-                    isTvApp = app.isTvApp,
-                    categoryRank = categoryRank(app.category)
-                )
-            },
+            signalProvider = signalProvider,
             nowMs = nowMs,
             isStartupContext = startupCtx,
             limit = MAX_MOST_USED_APPS
+        )
+        val highConfidence = AppRecommendationScorer.highConfidenceApp(
+            apps = apps,
+            signalProvider = signalProvider,
+            nowMs = nowMs,
+            isStartupContext = startupCtx
         )
 
         val mirroringApp = appRepository.findMirroringApp(apps)
@@ -74,6 +81,7 @@ class LauncherController(
             apps = apps,
             recentApps = recentApps,
             mostUsedApps = recommendedApps,
+            highConfidenceApp = highConfidence,
             mirroringApp = mirroringApp,
             hdmiSources = hdmiSources,
             status = status

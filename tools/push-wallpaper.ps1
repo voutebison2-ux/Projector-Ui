@@ -32,6 +32,11 @@ if ($files.Count -eq 0) {
 
 Invoke-Adb -Serial $target -AdbArgs @('shell', 'mkdir', '-p', $remoteDir) | Out-Null
 
+# When syncing a folder, clear previously pushed files so deleted wallpapers don't linger on device.
+if ($item.PSIsContainer) {
+    Invoke-Adb -Serial $target -AdbArgs @('shell', "rm -f $remoteDir/*") | Out-Null
+}
+
 $lastFileName = $null
 $pushedCount = 0
 foreach ($file in $files) {

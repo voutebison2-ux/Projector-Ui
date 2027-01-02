@@ -38,6 +38,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:background="@drawable/home_backdrop_scrim" />
+
+            <View
+                android:id="@+id/nonHomeBlurScrim"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:alpha="0"
+                android:background="#58090D16"
+                android:visibility="gone" />
         </FrameLayout>
 
         <LinearLayout
@@ -47,7 +55,7 @@
             android:clipToPadding="false"
             android:orientation="vertical">
 
-            <!-- Dark Top Brand + Live Telemetry Bar -->
+            <!-- Top Brand Bar (PIC hidden at top of Home; clock slides here when scrolled or on other tabs) -->
             <LinearLayout
                 android:id="@+id/topBrandBar"
                 android:layout_width="match_parent"
@@ -58,24 +66,33 @@
                 android:orientation="horizontal"
                 android:paddingHorizontal="28dp">
 
-                <TextView
-                    android:id="@+id/txtBrandLogo"
+                <LinearLayout
+                    android:id="@+id/topBrandLeft"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.06"
-                    android:text="PIC"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:alpha="0"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/txtVersion"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="v2.01.000"
-                    android:textColor="#B8C0D0"
-                    android:textSize="11sp" />
+                    <TextView
+                        android:id="@+id/txtBrandLogo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:letterSpacing="0.06"
+                        android:text="PIC"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtVersion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="v2.01.000"
+                        android:textColor="#B8C0D0"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <View
                     android:layout_width="0dp"
@@ -83,12 +100,14 @@
                     android:layout_weight="1" />
 
                 <TextView
-                    android:id="@+id/txtStatus"
+                    android:id="@+id/txtTopBarClock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Wi-Fi: --  ·  BT: --  ·  Vol: --%"
-                    android:textColor="#D0D5DF"
-                    android:textSize="11sp" />
+                    android:alpha="0"
+                    android:text="20:48"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <!-- Main Header Host: Normal header row OR Expanded full-width search bar -->
@@ -113,6 +132,7 @@
                     android:orientation="horizontal">
 
                 <LinearLayout
+                    android:id="@+id/heroClockGroup"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -1874,64 +1894,12 @@
                         android:id="@+id/btnClockDepthMode"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
-                        android:layout_marginEnd="10dp"
                         android:background="@drawable/tv_focus_bg"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="16dp"
                         android:text="Mode: Behind"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/btnDepthMinus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Cut -"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/txtDepthThreshold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:text="Depth Cut: 36%"
-                        android:textColor="#E2E8F0"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnDepthPlus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="10dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Cut +"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/btnToggleParallax"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="14dp"
-                        android:text="Parallax: On"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -1956,7 +1924,7 @@
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="16dp"
-                        android:text="Anchor: Top Center"
+                        android:text="Anchor: On"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp" />
 
@@ -2003,7 +1971,6 @@
                         android:id="@+id/btnMoveRight"
                         android:layout_width="46dp"
                         android:layout_height="40dp"
-                        android:layout_marginEnd="12dp"
                         android:background="@drawable/tv_focus_bg"
                         android:clickable="true"
                         android:focusable="true"
@@ -2011,19 +1978,6 @@
                         android:text="→"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp" />
-
-                    <TextView
-                        android:id="@+id/btnResetPosition"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="16dp"
-                        android:text="Reset Pos"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <!-- TAB 4: STYLE -->
@@ -2110,26 +2064,12 @@
                         android:id="@+id/btnToggleDate"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
-                        android:layout_marginEnd="8dp"
                         android:background="@drawable/tv_focus_bg"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="12dp"
                         android:text="Date: On"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/btnToggleMediaPlayer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="12dp"
-                        android:text="Media: On"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -2677,15 +2617,31 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/txtFilesTitle"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="File Explorer"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/txtFilesTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="File Explorer"
+                        android:textColor="#FFFFFF"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtFilesStorageSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:maxLines="1"
+                        android:text=""
+                        android:textColor="#8EE1C6"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/btnFilesUp"
@@ -2780,88 +2736,58 @@
 
         <LinearLayout
             android:id="@+id/webRemoteCard"
-            android:layout_width="640dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:background="@drawable/settings_row_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="24dp">
+            android:gravity="center_horizontal"
+            android:minWidth="310dp"
+            android:orientation="vertical"
+            android:padding="26dp">
 
             <ImageView
                 android:id="@+id/imgRemoteQr"
-                android:layout_width="220dp"
-                android:layout_height="220dp"
-                android:layout_marginEnd="24dp"
+                android:layout_width="228dp"
+                android:layout_height="228dp"
                 android:background="#FFFFFF"
                 android:contentDescription="@null"
                 android:padding="8dp"
                 android:scaleType="fitCenter" />
 
-            <LinearLayout
-                android:layout_width="0dp"
+            <TextView
+                android:id="@+id/txtRemoteToken"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:layout_marginTop="14dp"
+                android:letterSpacing="0.22"
+                android:text="----"
+                android:textColor="#FFFFFF"
+                android:textSize="26sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/txtRemoteTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Phone Web Remote"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+            <TextView
+                android:id="@+id/txtRemoteStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:text="Scan to connect your phone"
+                android:textColor="#94A3B8"
+                android:textSize="13sp" />
 
-                <TextView
-                    android:id="@+id/txtRemoteStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Scan the QR code with your phone to connect"
-                    android:textColor="#94A3B8"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/txtRemoteUrl"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="Starting server…"
-                    android:textColor="#8EE1C6"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txtRemoteToken"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Pairing PIN: ----"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btnCloseWebRemote"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:background="@drawable/tv_focus_bg"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingHorizontal="18dp"
-                        android:text="Close"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-                </LinearLayout>
-            </LinearLayout>
+            <TextView
+                android:id="@+id/btnCloseWebRemote"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/tv_focus_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="24dp"
+                android:text="Close"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp" />
         </LinearLayout>
     </FrameLayout>
 
@@ -2870,14 +2796,6 @@
         android:id="@+id/screensaverView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
-
-    <!-- Top-most Liquid Water-Drop Volume / Brightness HUD -->
-    <com.projector.launcher.ui.LiquidDropHudView
-        android:id="@+id/liquidDropHud"
-        android:layout_width="match_parent"
-        android:layout_height="140dp"
-        android:layout_gravity="top|center_horizontal"
         android:visibility="gone" />
 
     <!-- Brief Startup Loading Splash (~320ms fade-out) -->

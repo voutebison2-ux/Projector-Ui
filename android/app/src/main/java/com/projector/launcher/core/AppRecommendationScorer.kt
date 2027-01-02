@@ -90,4 +90,25 @@ object AppRecommendationScorer {
             .take(limit)
             .map { it.first }
     }
+
+    /**
+     * Returns a single app only when usage evidence strongly predicts the user is about to open it.
+     */
+    fun highConfidenceApp(
+        apps: List<AppEntry>,
+        signalProvider: (AppEntry) -> AppUsageSignals,
+        nowMs: Long,
+        isStartupContext: Boolean
+    ): AppEntry? {
+        if (apps.isEmpty()) return null
+        val scored = apps.map { app ->
+            val sig = signalProvider(app)
+            Triple(app, sig, score(sig, nowMs, isStartupContext))
+        }.sortedByDescending { it.third }
+        val (topApp, topSig, topScore) = scored.first()
+        val secondScore = scored.getOrNull(1)?.third
+        val hasHabitEvidence = topSig.periodLaunches >= 2 || topSig.startupLaunches >= 2 || topSig.totalLaunches >= 4
+        val clearLead = secondScore == null || (topScore - secondScore) >= 12.0
+        return if (hasHabitEvidence && topScore >= 60.0 && clearLead) topApp else null
+    }
 }

@@ -63,7 +63,8 @@ class RecommendationsActivity : Activity() {
         val badge: String,
         val note: String,
         val recommendation: Recommendation? = null,
-        val seen: SeenGuess? = null
+        val seen: SeenGuess? = null,
+        val badgeColor: Int? = null
     ) : Item
     private class Shelf(val id: String, val cards: List<Card>) : Item
 
@@ -82,11 +83,14 @@ class RecommendationsActivity : Activity() {
     private lateinit var btnLists: TextView
     private lateinit var btnLogWatched: TextView
     private lateinit var btnYourRatings: TextView
+    private lateinit var btnToggleFilters: TextView
     private lateinit var filterScroll: HorizontalScrollView
     private lateinit var filterRow: LinearLayout
     private lateinit var grid: RecyclerView
     private val adapter = CardAdapter()
     private var mode = Mode.FOR_YOU
+    private var filtersExpanded = false
+    private var firstFocusableShelfId: String? = null
     private var activeFilters = RecsFilterState()
     private var selectedPlaylistId: String? = null
     private var results: List<Title> = emptyList()
@@ -192,21 +196,27 @@ class RecommendationsActivity : Activity() {
             addView(search, LinearLayout.LayoutParams(dp(420), WRAP_CONTENT).apply { marginEnd = dp(8) })
             addView(btnSearchSubmit)
         }
-        val back = RecsUi.button(this, "← ${strings.back}") { handleBack() }
         btnForYou = RecsUi.button(this, strings.recsForYou, primary = true) { show(Mode.FOR_YOU) }
         btnLists = RecsUi.button(this, strings.recsLists) { show(Mode.LISTS) }
         btnLogWatched = RecsUi.button(this, strings.recsLogWatched) { show(Mode.SEARCH) }
         btnYourRatings = RecsUi.button(this, strings.recsYourRatings) { show(Mode.RATED) }
+        btnToggleFilters = RecsUi.button(this, strings.recsFilters) {
+            filtersExpanded = !filtersExpanded
+            updateFilterVisibility()
+            if (filtersExpanded) {
+                filterRow.post { filterRow.getChildAt(0)?.requestFocus() }
+            }
+        }
         val connect = RecsUi.button(this, strings.recsConnectApps) {
             setResult(RESULT_OPEN_SETTINGS)
             finish()
         }
         val barInner = LinearLayout(this).apply {
-            addView(back, RecsUi.wrap(end = dp(10)))
             addView(btnForYou, RecsUi.wrap(end = dp(8)))
             addView(btnLists, RecsUi.wrap(end = dp(8)))
             addView(btnLogWatched, RecsUi.wrap(end = dp(8)))
             addView(btnYourRatings, RecsUi.wrap(end = dp(8)))
+            addView(btnToggleFilters, RecsUi.wrap(end = dp(8)))
             addView(connect)
         }
         val bar = HorizontalScrollView(this).apply {
@@ -224,7 +234,10 @@ class RecommendationsActivity : Activity() {
             addView(filterRow)
         }
         grid = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(context, COLUMNS).apply {
+            isFocusable = false
+            layoutManager = FocusLockedGridLayoutManager(context, COLUMNS) { position ->
+                this@RecommendationsActivity.adapter.isCard(position)
+            }.apply {
                 spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                     override fun getSpanSize(position: Int) =
                         if (this@RecommendationsActivity.adapter.isCard(position)) 1 else COLUMNS
@@ -334,11 +347,29 @@ class RecommendationsActivity : Activity() {
         style(btnYourRatings, mode == Mode.RATED)
     }
 
+    private fun updateFilterVisibility() {
+        when (mode) {
+            Mode.LISTS -> {
+                btnToggleFilters.visibility = View.GONE
+                filterScroll.visibility = View.VISIBLE
+            }
+            Mode.SEARCH -> {
+                btnToggleFilters.visibility = View.GONE
+                filterScroll.visibility = View.GONE
+            }
+            Mode.FOR_YOU, Mode.RATED -> {
+                btnToggleFilters.visibility = View.VISIBLE
+                btnToggleFilters.text = if (activeFilters.isAll) strings.recsFilters else "${strings.recsFilters} •"
+                filterScroll.visibility = if (filtersExpanded) View.VISIBLE else View.GONE
+            }
+        }
+    }
+
     private fun show(next: Mode) {
         mode = next
         searchDebounceJob?.cancel()
         updateTabHighlight()
-        filterScroll.visibility = if (next == Mode.SEARCH) View.GONE else View.VISIBLE
+        updateFilterVisibility()
         searchRow.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
         if (next == Mode.SEARCH) {
             results = emptyList()
@@ -466,18 +497,24 @@ class RecommendationsActivity : Activity() {
                 status.text = "${listTitles.size}"
                 val cards = listTitles.map { t ->
                     val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
-                    val badge = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
-                        ?: (activePl?.name ?: strings.watchlist)
-                    Card(t, badge, kindOf(t))
+                    val badge = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }.orEmpty()
+                    val color = v?.let { RecsColorHelper.verdictColor(it, isLightTheme) }
+                    Card(t, badge, kindOf(t), badgeColor = color)
                 }
                 adapter.submit(cards.ifEmpty { listOf(EmptyList) })
             }
             Mode.RATED -> {
+                updateFilterVisibility()
                 val rated = log.ratings
                     .filter { RecsFilterHelper.matches(it.title, activeFilters) }
                     .asReversed()
                     .map {
-                        Card(it.title, AppStrings.verdictLabel(it.verdict.name, it.verdict.label, strings.language), kindOf(it.title))
+                        Card(
+                            it.title,
+                            AppStrings.verdictLabel(it.verdict.name, it.verdict.label, strings.language),
+                            kindOf(it.title),
+                            badgeColor = RecsColorHelper.verdictColor(it.verdict, isLightTheme)
+                        )
                     }
                 adapter.submit(
                     when {
@@ -497,39 +534,46 @@ class RecommendationsActivity : Activity() {
         when (mode) {
             Mode.FOR_YOU -> {
                 heading.text = strings.recsHeading
-                val count = log.ratings.count { it.verdict != Verdict.NOT_INTERESTED }
                 val apps = engine.installedServices().keys.joinToString { it.label }.ifEmpty { "popular services" }
-                val stage = if (count < PERSONAL_AFTER) {
-                    String.format(strings.recsRateMore, PERSONAL_AFTER - count)
+                if (adapter.itemCount == 0) {
+                    status.visibility = View.VISIBLE
+                    status.text = String.format(strings.recsLoading, apps)
                 } else {
-                    String.format(strings.recsBasedOn, count)
+                    status.visibility = View.GONE
                 }
-                if (adapter.itemCount == 0) status.text = String.format(strings.recsLoading, apps)
                 loading = uiScope.launch {
                     val feed = engine.feed()
                     latestSeen = feed.seen
                     latestMatches = feed.matches
                     renderFilterBar()
+                    updateFilterVisibility()
                     adapter.submit(forYou(log, latestSeen, latestMatches))
-                    status.text = if (feed.matches.isEmpty()) "No titles could be loaded. Check the internet connection." else "$apps · $stage"
+                    if (feed.matches.isEmpty()) {
+                        status.visibility = View.VISIBLE
+                        status.text = "No titles could be loaded. Check the internet connection."
+                    } else {
+                        status.visibility = View.GONE
+                    }
                     syncHistories()
                 }
             }
             Mode.SEARCH -> {
                 heading.text = strings.recsLogWatched
+                status.visibility = View.VISIBLE
                 status.text = strings.recsSearchPrompt
                 adapter.submit(results.map { t ->
                     val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
-                    val badgeText = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
-                        ?: if (strings.language.code == "fr") "Noter" else "Rate"
-                    Card(t, badgeText, kindOf(t))
+                    val badgeText = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }.orEmpty()
+                    Card(t, badgeText, kindOf(t), badgeColor = v?.let { RecsColorHelper.verdictColor(it, isLightTheme) })
                 })
             }
             Mode.LISTS -> {
+                status.visibility = View.VISIBLE
                 applyFiltersAndRender()
             }
             Mode.RATED -> {
                 heading.text = strings.recsYourRatings
+                status.visibility = if (log.ratings.isEmpty()) View.VISIBLE else View.GONE
                 status.text = if (log.ratings.isEmpty()) strings.recsNothingRated else strings.recsSearchPrompt
                 applyFiltersAndRender()
             }
@@ -537,20 +581,35 @@ class RecommendationsActivity : Activity() {
     }
 
     private fun forYou(log: WatchLog, seen: List<SeenGuess>, matches: List<Recommendation>): List<Item> = buildList {
+        firstFocusableShelfId = null
         if (log.isEmpty) add(Guide)
 
-        // Combine feed.seen + extra unrated titles from log.seen into a horizontal peeking rail
+        val wlData = watchlistStore.data.value
+        val adjusted = WatchlistRecommendationHelper.applyWatchlist(
+            seen = seen,
+            matches = matches,
+            watchlist = wlData.watchlist,
+            playlists = wlData.playlists
+        )
+        val savedIds = adjusted.savedIds
+
+        // Combine adjusted.seen + extra unrated/unsaved titles from log.seen (>= 40% only) into a horizontal peeking rail
         val seenIds = HashSet<String>()
         val seenCards = mutableListOf<Card>()
-        seen.forEach { s ->
-            if (seenCards.size < 12 && RecsFilterHelper.matches(s.title, activeFilters) && seenIds.add(s.title.id)) {
+        adjusted.seen.forEach { s ->
+            if (seenCards.size < 12 &&
+                s.percent >= WatchlistRecommendationHelper.MIN_SEEN_PERCENT &&
+                RecsFilterHelper.matches(s.title, activeFilters) &&
+                seenIds.add(s.title.id)
+            ) {
                 val source = log.seen.firstOrNull { it.title.id == s.title.id }?.source
                 seenCards.add(
                     Card(
                         s.title,
-                        "${s.percent}% likely seen",
+                        "${s.percent}%",
                         source?.let { "From $it" } ?: kindOf(s.title),
-                        seen = s
+                        seen = s,
+                        badgeColor = RecsColorHelper.percentColor(s.percent, isLightTheme)
                     )
                 )
             }
@@ -558,57 +617,69 @@ class RecommendationsActivity : Activity() {
         log.seen
             .sortedWith(compareByDescending<com.projector.launcher.core.recs.SeenTitle> { it.strength }.thenByDescending { it.at })
             .forEach { st ->
+                val pct = (st.strength * 100f).toInt().coerceIn(1, 99)
                 if (seenCards.size < 12 &&
+                    pct >= WatchlistRecommendationHelper.MIN_SEEN_PERCENT &&
                     RecsFilterHelper.matches(st.title, activeFilters) &&
                     !log.isRated(st.title.id) &&
                     st.title.id !in log.notSeen &&
+                    st.title.id !in savedIds &&
                     seenIds.add(st.title.id)
                 ) {
-                    val pct = (st.strength * 100f).toInt().coerceIn(1, 99)
                     seenCards.add(
                         Card(
                             st.title,
-                            "$pct% likely seen",
+                            "$pct%",
                             "From ${st.source}",
-                            seen = SeenGuess(st.title, pct, fromEvidence = true)
+                            seen = SeenGuess(st.title, pct, fromEvidence = true),
+                            badgeColor = RecsColorHelper.percentColor(pct, isLightTheme)
                         )
                     )
                 }
             }
 
         if (seenCards.isNotEmpty()) {
-            val baseTitle = if (seen.any { it.fromEvidence }) strings.recsProbablyWatched else strings.recsHaveYouWatched
+            val baseTitle = if (adjusted.seen.any { it.fromEvidence }) strings.recsProbablyWatched else strings.recsHaveYouWatched
             add(Header(baseTitle))
+            if (firstFocusableShelfId == null) firstFocusableShelfId = "seen"
             add(Shelf("seen", seenCards))
         }
 
-        val savedWatchlist = watchlistStore.data.value.watchlist.filter { RecsFilterHelper.matches(it, activeFilters) }
+        val savedWatchlist = wlData.watchlist.filter { RecsFilterHelper.matches(it, activeFilters) }
         if (savedWatchlist.isNotEmpty()) {
             add(Header(strings.watchlist))
+            if (firstFocusableShelfId == null) firstFocusableShelfId = "watchlist"
             add(
                 Shelf(
                     id = "watchlist",
                     cards = savedWatchlist.take(15).map { t ->
                         val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
-                        val badge = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
-                            ?: strings.watchlist
-                        Card(t, badge, kindOf(t))
+                        val badge = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }.orEmpty()
+                        Card(t, badge, kindOf(t), badgeColor = v?.let { RecsColorHelper.verdictColor(it, isLightTheme) })
                     }
                 )
             )
         }
 
-        val filteredMatches = matches.filter { RecsFilterHelper.matches(it.title, activeFilters) }
+        val filteredMatches = adjusted.matches.filter { RecsFilterHelper.matches(it.title, activeFilters) }
 
         // "Because you liked <Title>" horizontal peeking shelves
         val likedShelves = RecsSimilarityHelper.buildBecauseYouLikedShelves(log.ratings, filteredMatches)
         likedShelves.forEach { shelf ->
+            val shelfId = "liked_${shelf.anchor.title.id}"
             add(Header("${strings.recsBecauseYouLiked} ${shelf.anchor.title.name}"))
+            if (firstFocusableShelfId == null) firstFocusableShelfId = shelfId
             add(
                 Shelf(
-                    id = "liked_${shelf.anchor.title.id}",
+                    id = shelfId,
                     cards = shelf.items.map { rec ->
-                        Card(rec.title, "${rec.percent}% ${strings.recsMatchPct}", noteFor(rec.title), rec)
+                        Card(
+                            rec.title,
+                            "${rec.percent}%",
+                            noteFor(rec.title),
+                            rec,
+                            badgeColor = RecsColorHelper.percentColor(rec.percent, isLightTheme)
+                        )
                     }
                 )
             )
@@ -623,7 +694,15 @@ class RecommendationsActivity : Activity() {
                 } else {
                     RecsSimilarityHelper.cardReasonNote(rec, emptyList(), noteFor(rec.title))
                 }
-                add(Card(rec.title, "${rec.percent}% ${strings.recsMatchPct}", reasonNote, rec))
+                add(
+                    Card(
+                        rec.title,
+                        "${rec.percent}%",
+                        reasonNote,
+                        rec,
+                        badgeColor = RecsColorHelper.percentColor(rec.percent, isLightTheme)
+                    )
+                )
             }
         } else if (!activeFilters.isAll && seenCards.isEmpty()) {
             add(EmptyFiltered)
@@ -675,9 +754,8 @@ class RecommendationsActivity : Activity() {
             val log = engine.log.value
             val cards = results.map { t ->
                 val v = log.ratings.firstOrNull { it.title.id == t.id }?.verdict
-                val badgeText = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }
-                    ?: if (strings.language.code == "fr") "Noter" else "Rate"
-                Card(t, badgeText, kindOf(t))
+                val badgeText = v?.let { AppStrings.verdictLabel(it.name, it.label, strings.language) }.orEmpty()
+                Card(t, badgeText, kindOf(t), badgeColor = v?.let { RecsColorHelper.verdictColor(it, isLightTheme) })
             }
             adapter.submit(cards)
             if (results.isEmpty()) {
@@ -786,8 +864,11 @@ class RecommendationsActivity : Activity() {
 
         init {
             rail.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-            rail.layoutManager = LinearLayoutManager(rail.context, LinearLayoutManager.HORIZONTAL, false)
+            rail.layoutManager = FocusLockedHorizontalLayoutManager(rail.context)
             rail.adapter = shelfAdapter
+            rail.isFocusable = false
+            rail.setItemViewCacheSize(6)
+            rail.itemAnimator = null
             rail.clipToPadding = false
             // Clean half-card peek on the right edge with NO vertical dark fading-edge cut!
             rail.isHorizontalFadingEdgeEnabled = false
@@ -829,6 +910,11 @@ class RecommendationsActivity : Activity() {
             holder.itemView.setOnKeyListener { v, keyCode, event ->
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     when {
+                        keyCode == KeyEvent.KEYCODE_DPAD_UP && shelfId == firstFocusableShelfId -> {
+                            val target = (if (filterScroll.visibility == View.VISIBLE) filterRow.getChildAt(0) else null) ?: btnForYou
+                            target.requestFocus()
+                            true
+                        }
                         keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && position == cards.lastIndex -> {
                             v.animate().cancel()
                             v.animate().translationX(-6f * resources.displayMetrics.density).setDuration(80L)
@@ -996,8 +1082,12 @@ class RecommendationsActivity : Activity() {
             background = RecsUi.rounded(pal.surface, 10 * d)
             clipToOutline = true
         }
-        private val badge = RecsUi.text(box.context, "", 13.5f, pal.accent, bold = true)
-        private val name = oneLine(13f, pal.text)
+        private val badge = RecsUi.text(box.context, "", 11.5f, pal.accent, bold = true).apply {
+            maxLines = 1
+        }
+        private val name = oneLine(13.5f, pal.text).apply {
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
         private val note = oneLine(11f, pal.muted)
         private var job: Job? = null
 
@@ -1011,9 +1101,14 @@ class RecommendationsActivity : Activity() {
             box.setPadding(pad, pad, pad, pad)
             box.isFocusable = true
             box.isClickable = true
+            val titleRow = LinearLayout(box.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(badge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = (6 * d).toInt() })
+            }
             box.addView(poster, LinearLayout.LayoutParams(MATCH_PARENT, (190 * d).toInt()).apply { bottomMargin = pad })
-            box.addView(badge)
-            box.addView(name)
+            box.addView(titleRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             box.addView(note)
             box.setOnFocusChangeListener { v, focused ->
                 v.background = if (focused) RecsUi.rounded(pal.surfaceFocus, 14 * d) else null
@@ -1028,6 +1123,8 @@ class RecommendationsActivity : Activity() {
 
         fun bind(card: Card) {
             badge.text = card.badge
+            badge.visibility = if (card.badge.isBlank()) View.GONE else View.VISIBLE
+            badge.setTextColor(card.badgeColor ?: pal.accent)
             name.text = card.title.name
             note.text = card.note
             box.contentDescription = "${card.title.name}, ${card.badge}, ${card.note}"
